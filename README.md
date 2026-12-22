@@ -1,60 +1,80 @@
-## Project Objective
-
-PatchLens aims to automate repetitive code review tasks, help developers identify programming mistakes early, and provide actionable suggestions directly within
-their development workflow.
-
 # PatchLens
 
-Review Python changes without executing the program. The goal is to show a developer which lines deserve a second look, why they matter and how to test a fix.
+PatchLens reviews Python code locally without running it. Check a whole file or compare two versions to see findings only on lines you added or edited. Each finding points to a line and suggests a fix.
 
-## Try a review in one minute
+For example, the **Updated invoice** demo adds `amount / 0` to a file that already contains `tax == None`. PatchLens reports the new division by zero and leaves the unchanged comparison out of the review.
 
-From the repository root with Python 3.12–3.14, use the following commands.
+## Try it in the terminal
+
+Run these commands from the repository root with Python 3.12–3.14. The command-line reviewer uses only the Python standard library.
 
 ```sh
 python3 -m lens.rules examples/cart.py
 python3 -m lens.rules examples/cart_fixed.py
 ```
 
-The first file produces two findings. The corrected file produces zero. This command needs only Python. The full test suite uses the extra dependencies described below.
+The [original cart](examples/cart.py) produces two findings. The [corrected cart](examples/cart_fixed.py) produces zero.
 
-| Code | Example | What to consider |
+| Line | Finding | Why it matters |
 | --- | --- | --- |
-| PL101 | `def f(items=[])` | A default collection can survive across calls. |
-| PL102 | `except:` | A catch-all handler can swallow interrupts. |
-| PL103 | `count / 0` | A literal zero divisor deserves a check. |
-| PL104 | `value == None` | Prefer an identity comparison. |
+| 1 | PL101 · Shared mutable default | Calls that omit `cart` can share the same list, so a new cart can inherit earlier items. |
+| 9 | PL102 · Bare exception handler | A bare `except:` can hide unrelated errors. Catching `ValueError` still handles invalid numeric text. |
 
-## Full workbench
+## Run the web workbench
 
-The project is being built in stages. These steps apply once the corresponding modules are present. Run from the repository root on macOS or Linux.
+From the repository root on macOS or Linux, create a virtual environment, install the dependencies and start the FastAPI server.
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m unittest discover -v
 .venv/bin/python -m uvicorn lens.web:app --host 127.0.0.1 --port 8000
 ```
 
-Open [the local workbench](http://127.0.0.1:8000). Choose **Updated invoice** to see one new issue while an existing issue remains hidden. Click any finding to select its line. Stop with Control+C. Source is held in memory. Use only examples you have permission to review.
+Open [PatchLens in your browser](http://127.0.0.1:8000).
 
-For an optional test suggestion, install [Ollama](https://ollama.com/download/mac) locally, start it and run `ollama pull qwen2.5-coder:1.5b`. Turn on Local AI and run a review. The deterministic checks remain available without a model. Verify suggestions yourself.
+1. Select **Shopping cart** and click a finding to jump to its line.
+2. Select **Corrected cart** to check the fixes.
+3. Select **Updated invoice** and switch between **Original** and **Updated**. Expect one finding and one hidden issue.
+4. Choose **Copy report** to copy the review as Markdown.
 
-## GitHub integration
+To review your own change, choose **Blank file**, enable **Compare versions**, paste the full file into each corresponding tab and click **Run review**. Press **Control+C** in the terminal to stop the server.
 
-The full implementation includes a preview-first GitHub App and a separate, signed webhook receiver with a persistent SQLite queue. It targets small pull requests in one repository. It never runs code from a pull request. An offline demonstration uses synthetic payloads and an in-memory HTTP transport.
+## How reviews work
+
+The [rule engine](lens/rules.py) parses Python into an abstract syntax tree (AST), so a string like `"10 / 0"` does not trigger a division warning. The [comparison logic](lens/changes.py) checks the full updated file, then keeps findings whose line ranges overlap added or replaced lines. This also catches edits inside multiline expressions.
+
+| Rule | Pattern | Suggested change |
+| --- | --- | --- |
+| PL101 | A list, dictionary or set literal as a function default | Use `None` and create a fresh collection when the argument is omitted. |
+| PL102 | A bare `except:` | Catch the specific exception you expect. |
+| PL103 | A literal zero divisor with `/`, `//` or `%` | Check the divisor and decide how to handle zero. |
+| PL104 | `== None` or `!= None` | Use `is None` or `is not None`. |
+
+PatchLens accepts UTF-8 Python files up to 48,000 bytes and 1,500 lines each. A clean report means none of these four rules matched within the review scope.
+
+## Optional local AI
+
+Start [Ollama](https://ollama.com/download/mac) locally and download the model once.
 
 ```sh
-.venv/bin/python -m tests.test_pipeline
-.venv/bin/python -m lens.evaluate
+ollama pull qwen2.5-coder:1.5b
 ```
 
-The first command simulates a lost API response. The second scores a small, hand-labeled fixture set and times a local diff. Neither command accesses a live repository. See the integration and design guides under `docs/` when available.
+Enable **Local AI** in the workbench and click **Run review**. The [AI adapter](lens/assistant.py) asks Ollama to explain up to five findings using nearby changed lines. The rule engine determines the count and line numbers. If Ollama is offline or a response fails validation, the rule findings remain available.
 
-## Boundaries
+PL101 and PL102 include rule-based test ideas when Local AI is enabled. Check model-generated advice before applying it.
 
-Python only. One PR summary, with file names and line numbers. No merge decisions, automatic code edits or arbitrary execution. Supported input is UTF-8 Python up to 48,000 bytes and 1,500 lines per file. The syntax rules can miss real issues and can flag harmless code. This is a portfolio prototype for a controlled development environment.
+## Test the project
 
-## Development
+After installing the web dependencies, run the suite from the repository root.
 
-This is an AI-assisted project. Review and test changes before relying on them. Keep keys, local databases, raw PR payloads and personal data out of commits.
+```sh
+.venv/bin/python -m unittest discover -v
+```
+
+The [tests](tests/) cover rule detection, changed-line filtering, AI response handling and the web API. They simulate model responses so the suite can run without Ollama. [GitHub Actions](.github/workflows/checks.yml) runs the suite on Python 3.12 and 3.14 for pushes and pull requests.
+
+## Roadmap
+
+- Store pending review jobs in SQLite and prevent duplicate processing.
+- Receive pull request events through a GitHub App and preview review summaries before posting them.
