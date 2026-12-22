@@ -101,9 +101,40 @@ The queue uses two unique identifiers to prevent redundant work.
 A new commit on an existing pull request can still trigger
 a new review.
 
+## GitHub Webhook Processing
+
+PatchLens includes a dedicated webhook receiver that validates
+incoming GitHub events before scheduling code reviews.
+
+### Event validation
+
+- HMAC-SHA256 signature verification.
+- Request payload size limits.
+- Pull request payload validation.
+- Duplicate delivery detection.
+- Repository-level event filtering.
+- Separation of webhook and workbench endpoints.
+
+### Supported pull request events
+
+| Event | Behaviour |
+|-------|-----------|
+| Opened | Queue an eligible review |
+| Reopened | Queue an eligible review |
+| New commits pushed | Queue the updated revision |
+| Ready for review | Queue an eligible review |
+| Draft pull request | Ignore |
+| Forked pull request | Ignore |
+| Duplicate delivery | Skip duplicate processing |
+
+Eligible events are submitted to the persistent SQLite
+review queue for background processing.
+
+Webhook behaviour is currently tested using simulated
+GitHub deliveries. Live webhook deployment remains pending.
+
 ## Roadmap
 
-- Implement GitHub webhook verification.
 - Integrate GitHub App authentication.
 - Connect background workers to the review engine.
 - Automate pull request analysis and review summaries.
