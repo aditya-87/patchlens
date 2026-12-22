@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PatchLens · Review workbench</title>
+<link rel="stylesheet" href="/assets/style.css">
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+<header><div class="shell top">
+<div class="logo"><svg viewBox="0 0 38 38" width="36" height="36" fill="none" aria-hidden="true"><rect width="38" height="38" rx="11" fill="#ff663d"/><g stroke="white" stroke-width="2.6" stroke-linecap="round"><circle cx="17" cy="17" r="8"/><path d="m23 23 6 6M13.5 17h7M17 13.5v7"/></g></svg> PatchLens</div>
+<span class="label">Workbench</span>
+<div class="end"><span class="status"><i></i> Local session</span><button id="rules">Rule guide</button></div>
+</div></header>
+<main class="shell">
+<section class="intro">
+<div><h1>Review a change</h1><p>Check Python code as you edit. Select a finding to jump to its line.</p></div>
+<div class="examples"><label for="example">Example</label>
+<select id="example"><option value="cart">Shopping cart</option><option value="diff">Updated invoice</option><option value="fixed">Corrected cart</option><option value="own">Blank file</option></select></div>
+</section>
+<div class="columns">
+<section class="editor">
+<div class="bar dark"><div class="name"><span class="file">&lt;/&gt;</span><span id="file">cart.py</span></div><button id="compare" aria-pressed="false">Compare versions</button></div>
+<div id="tabs" hidden><button id="before">Original</button><button id="after" aria-pressed="true">Updated</button></div>
+<div class="canvas">
+<div id="numbers" aria-hidden="true"></div>
+<textarea spellcheck="false" autocapitalize="off" autocomplete="off" id="source" aria-label="Updated Python source" placeholder="Paste Python code here"></textarea>
+</div>
+<div class="foot"><span>Python</span><span id="lines"></span><span id="position"></span><button id="reset">Reset example</button></div>
+</section>
+<section class="panel">
+<div class="bar"><h2>Findings <span id="count"></span></h2><button id="copy" disabled>Copy report</button></div>
+<div id="results" role="status" aria-live="polite"></div>
+<div class="action">
+<label for="ai"><input type="checkbox" id="ai">Local AI <small>via Ollama</small></label>
+<button class="run" id="run">Run review <span>⌘ ↵</span></button></div>
+</section>
+</div>
+<div class="notes"><span>Source stays on this computer when run locally. PatchLens never executes submitted code.</span><span>4 rules · Python only</span></div>
+</main>
+<dialog><div class="bar"><h2>Rule guide</h2><button id="close">Close</button></div><article>
+<p><b>PL101 · Shared mutable default</b><br>Python creates a default list, set or dictionary once. Later calls can accidentally share it.</p>
+<p><b>PL102 · Bare exception handler</b><br>A bare except can also swallow a keyboard interrupt. Name the error you intend to handle.</p>
+<p><b>PL103 · Literal zero divisor</b><br>Checks simple division, floor division and remainder operations with a literal zero.</p>
+<p><b>PL104 · Equality check against None</b><br>Prefer an identity test. Equality can be customized by a class.</p>
+<p><b>Comparing files</b><br>Paste a full original and updated file into the two tabs. Only added or replaced lines count. This is a limited syntax check, not a proof of correctness.</p>
+<p><b>Optional AI</b><br>With Ollama running locally and qwen2.5-coder:1.5b installed, enable Local AI for an explanation and test idea per finding (up to five). With no rule findings, it can suggest a general test. PL101 and PL102 use rule-based test plans even if an AI explanation is withheld. The count shows rule findings only. Verify the AI output manually.</p>
+</article></dialog>
+</body></html>
