@@ -74,7 +74,38 @@ After installing the web dependencies, run the suite from the repository root.
 
 The [tests](tests/) cover rule detection, changed-line filtering, AI response handling and the web API. They simulate model responses so the suite can run without Ollama. [GitHub Actions](.github/workflows/checks.yml) runs the suite on Python 3.12 and 3.14 for pushes and pull requests.
 
+## Persistent Review Queue
+
+PatchLens uses a SQLite-backed job queue to store review
+requests and manage their processing reliably.
+
+### Reliability features
+
+- Persistent job storage across application restarts.
+- Duplicate event detection.
+- Concurrent job claiming using database transactions.
+- Automatic recovery of expired job claims.
+- Retry scheduling with exponential backoff.
+- A maximum of three processing attempts per job.
+
+### Duplicate prevention
+
+The queue uses two unique identifiers to prevent redundant work.
+
+- **Delivery ID** prevents the same incoming event from being
+  processed repeatedly.
+- **Repository, pull request number and commit SHA** prevent
+  multiple events from creating duplicate review jobs for
+  the same code revision.
+
+A new commit on an existing pull request can still trigger
+a new review.
+
 ## Roadmap
 
-- Store pending review jobs in SQLite and prevent duplicate processing.
-- Receive pull request events through a GitHub App and preview review summaries before posting them.
+- Implement GitHub webhook verification.
+- Integrate GitHub App authentication.
+- Connect background workers to the review engine.
+- Automate pull request analysis and review summaries.
+- Measure review accuracy and processing latency.
+- Containerize the application using Docker.
