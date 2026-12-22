@@ -1,0 +1,45 @@
+"""Map a GitHub patch to NEW file lines. Use full source for Python syntax."""
+from dataclasses import asdict
+from difflib import SequenceMatcher
+import re
+
+from .rules import inspect_source
+
+
+def added_lines(patch: str) -> set[int]:
+    added = set()
+    line = None
+    for row in patch.split("\n"):
+        head = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", row)
+        if head:
+            line = int(head.group(1))
+        elif line is not None:
+            if row.startswith("+"):
+                added.add(line)
+                line += 1
+            elif row.startswith(" "):
+                line += 1
+            elif row and not row.startswith(("-", "\\")):
+                raise ValueError("Invalid patch row")
+    if line is None:
+        raise ValueError("Missing patch header")
+    return added
+
+
+def review(source, before=None, changed=None):
+    issues = inspect_source(source)
+    lines = source.splitlines()
+    if changed is None:
+        changed = set(range(1, len(lines) + 1))
+        if before is not None:
+            changed.clear()
+            diff = SequenceMatcher(None, before.splitlines(), lines)
+            for op, _, _, start, stop in diff.get_opcodes():
+                if op in ("replace", "insert"):
+                    changed.update(range(start + 1, stop + 1))
+    items = []
+    for issue in issues:
+        touched = next((i for i in range(issue.line, issue.end + 1) if i in changed), None)
+        if touched is not None:
+            items.append({**asdict(issue), "line": touched})
+    return {"changed": sorted(changed), "findings": items, "filtered": len(issues) - len(items)}
