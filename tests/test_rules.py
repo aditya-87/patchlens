@@ -36,3 +36,12 @@ class RuleTests(unittest.TestCase):
     def test_file_limit(self):
         with self.assertRaises(ValueError):
             inspect_source("a" * 48001)
+
+    def test_real_division_vs_text(self):
+        source = "print('10 / 0')\nresult = 10 / 0"
+        findings = inspect_source(source)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].code, "PL103")
+        self.assertEqual(findings[0].line, 2)
+
+
