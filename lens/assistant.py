@@ -12,6 +12,15 @@ MAX_EXPLANATIONS = 5
 BUDGET_SECONDS = 45
 
 
+# For PL104, choose a reviewed sentence. A well-formed model reply can still
+# reverse the meaning of equality and identity or invent a custom class.
+PL104_EXPLANATIONS = (
+    "An identity check for None avoids calling a custom equality method.",
+    "An object can compare equal to None even when it is a different object.",
+    "Equality can invoke a custom comparison method, while an identity check for None bypasses it.",
+)
+
+
 # The test plan is rule-based and separate from the model's explanation.
 GUIDES = {
     "PL101": (
@@ -20,6 +29,12 @@ GUIDES = {
         "Include the words 'omit' and 'share' or 'reuse'.",
         "Call the function twice, omitting the optional collection both times. "
         "After the fix, the second call should not inherit changes from the first."
+    ),
+    "PL104": (
+        "Select the most useful explanation for this comparison. Copy exactly one of these "
+        "sentences into observation without editing it: " + json.dumps(PL104_EXPLANATIONS),
+        "Try None and an object that compares equal to None. "
+        "Verify that the condition distinguishes the two by identity."
     ),
     "PL102": (
         "The bare handler also catches unrelated exceptions. Explain how this can "
@@ -32,6 +47,9 @@ GUIDES = {
 
 def relevant(code, text):
     """Reject common off-topic explanations. This heuristic cannot verify all claims."""
+    if code == "PL104":
+        # Check the response again even if the model server ignores the schema.
+        return text in PL104_EXPLANATIONS
     s = text.casefold()
     if code == "PL101":
         omitted = re.search(r"omit|no (?:explicit |new )?(?:cart|list|argument|value)|"
@@ -72,6 +90,8 @@ def _ask(client, context, target, deadline):
     code = target["code"] if target else None
     guide = GUIDES.get(code)
     schema = (Explanation if guide else Suggestion).model_json_schema()
+    if code == "PL104":
+        schema["properties"]["observation"]["enum"] = list(PL104_EXPLANATIONS)
     data = {"changed_lines": context}
     if target:
         data["finding"] = {k: target[k] for k in ("line", "code", "title", "fix")}
@@ -97,7 +117,11 @@ def _ask(client, context, target, deadline):
         if remaining <= 0:
             return {"status": "timed out"}
         if attempt:
-            prompt += " Your last answer could not be used. Use two short, complete sentences."
+            if guide:
+                prompt += (f" Try again. Return line {target['line']} and one short observation "
+                           "ending in a period. Do not include a test.")
+            else:
+                prompt += " Your last answer could not be used. Use two short, complete sentences."
         payload = {
             "model": MODEL, "stream": False, "format": schema,
             "options": {"temperature": 0.1 if attempt else 0, "num_predict": 240},
@@ -171,6 +195,11 @@ def _review(source, result, transport, limit):
             if target:
                 # A stable index also distinguishes two different findings on one line.
                 answer.update(index=index, line=target["line"], code=target["code"])
+                if target["code"] == "PL104":
+                    if answer["status"] == "ready":
+                        answer["observation_source"] = "ai_selected"
+                    else:
+                        answer["rule_explanation"] = PL104_EXPLANATIONS[0]
                 if target["code"] in GUIDES:
                     # Keep a test available if Ollama fails or goes off topic.
                     answer["rule_test"] = GUIDES[target["code"]][1]

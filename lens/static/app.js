@@ -73,6 +73,10 @@ function jump(line) {
     editor.scrollTop = Math.max(0,(line-3) * parseFloat(getComputedStyle(editor).lineHeight));
     position();
 }
+function explanationLabel(note) {
+    return note.observation_source === 'ai_selected'
+        ? 'Selected by local AI from rule explanations' : 'Local AI · Verify manually';
+}
 function card(line, severity, code, title, fix, note) {
     const node = el('button','','card');
     const tag = el('div','','tag');
@@ -82,7 +86,10 @@ function card(line, severity, code, title, fix, note) {
     if (note) {
         const section = el('div','','explanation');
         if (note.status === 'ready') {
-            section.append(el('strong','Local AI · Verify manually'),el('p', note.observation));
+            section.append(el('strong',explanationLabel(note)),el('p', note.observation));
+        } else if (note.rule_explanation) {
+            section.append(el('strong','Rule-based explanation · Local AI '+note.status),
+                           el('p',note.rule_explanation));
         } else {
             section.append(el('strong','Local AI · '+note.status),
                            el('p','No usable explanation for this finding. The rule check still applies.'));
@@ -113,7 +120,9 @@ function display(data) {
     box.replaceChildren(el('div',stats+' · '+data.elapsed_ms+' ms','meta'));
     const ai = data.ai;
     if (ai.items) {
-        let progress = 'Local AI explained '+ai.explained+' of '+count+' rule findings.';
+        const prefix = ai.items.some(note => note.observation_source === 'ai_selected')
+            ? 'Local AI contributed to ' : 'Local AI explained ';
+        let progress = prefix+ai.explained+' of '+count+' rule findings.';
         if (count > ai.limit) progress += ' Only the first '+ai.limit+' are sent to Ollama.';
         if (ai.status==='unavailable') progress += ' Open Ollama and check the model is installed.';
         box.append(el('div',progress,'coverage'));
@@ -197,9 +206,10 @@ $('copy').onclick = async () => {
         if (!note) return;
         const plain = text => text.replace(/[`@<>\r\n]/g,' ').replace(/ +/g,' ').trim();
         if (note.status === 'ready') {
-            rows.push('  - Local AI (verify): `'+plain(note.observation)+'`');
+            rows.push('  - '+explanationLabel(note)+': `'+plain(note.observation)+'`');
         } else if (note.code) {
             rows.push('  - Local AI: '+note.status);
+            if (note.rule_explanation) rows.push('  - Rule-based explanation: '+plain(note.rule_explanation));
         }
         if (note.rule_test) rows.push('  - Rule-based test: '+note.rule_test);
         else if (note.test) rows.push('  - AI test idea: `'+plain(note.test)+'`');
