@@ -1,0 +1,21 @@
+name: Container smoke test
+on:
+  push:
+    branches: [main]
+    paths: ['Dockerfile', '.dockerignore', 'requirements.txt', 'lens/**', '.github/workflows/container.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: docker build -t patchlens:test .
+      - run: docker run -d -p 127.0.0.1:8000:8000 --name review patchlens:test
+      - run: curl --fail --retry 8 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/health
+      - if: always()
+        run: docker logs review
