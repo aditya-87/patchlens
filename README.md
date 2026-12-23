@@ -157,10 +157,83 @@ PatchLens implements a GitHub REST API client for retrieving pull request change
 
 The GitHub client is currently tested using simulated API responses. Live installation and end-to-end validation remain pending.
 
+## Background Review Worker
+
+The background worker connects webhook processing, persistent
+job storage, GitHub API communication and static code analysis
+into a unified review pipeline.
+
+### System Architecture
+
+```mermaid
+flowchart TD
+    A[GitHub Pull Request] --> B[Webhook Receiver]
+    B --> C[Signature Validation]
+    C --> D[SQLite Job Queue]
+    D --> E[Background Worker]
+    E --> F[GitHub API Client]
+    F --> G[Changed-line Analysis]
+    G --> H[Generate Review Summary]
+    H --> I[Publish Review Comment]
+    I --> J{Successful?}
+    J -->|Yes| K[Mark Job Completed]
+    J -->|Temporary Failure| L[Schedule Retry]
+    L --> D
+```
+
+### Reliability Features
+
+- Persistent review job processing.
+- Duplicate webhook detection.
+- Retry scheduling with exponential backoff.
+- Recovery from lost API responses.
+- Duplicate comment prevention during retries.
+- Stale commit detection.
+- Partial review reporting for incomplete patches.
+- Changed-line filtering to reduce unrelated findings.
+
+## Failure Recovery Demonstration
+
+An offline integration simulation reproduces a scenario
+where the GitHub API saves a review comment but the worker
+loses the response before receiving confirmation.
+
+Run the simulation from the repository root after installing
+the project dependencies.
+
+```bash
+.venv/bin/python -m tests.test_pipeline
+```
+
+### Observed Simulation Results
+
+```text
+Deliveries: ['queued', 'duplicate']
+Worker: ['retry', 'done']
+Job states: {'done': 1}
+Comment writes: 1
+```
+
+| Metric | Result |
+|--------|--------|
+| Webhook deliveries | 2 |
+| Unique review jobs | 1 |
+| Worker attempts | 2 |
+| Completed jobs | 1 |
+| Comment writes | 1 |
+| Duplicate comments | 0 |
+
+The worker recovered from the simulated network failure
+by checking for an existing bot-generated comment before
+attempting another write.
+
+This demonstration uses simulated GitHub API responses.
+Live GitHub integration remains to be validated.
+
 ## Roadmap
 
-- Connect background workers to the review engine.
 - Configure a live GitHub App installation.
-- Automate pull request analysis and review summaries.
+- Validate review publication on a real pull request.
 - Measure review accuracy and processing latency.
 - Containerize the application using Docker.
+- Expand regression testing and architecture documentation.
