@@ -1,0 +1,122 @@
+# PatchLens system design
+
+PatchLens parses a complete Python file, then uses the diff to decide which findings belong in a review. A developer can see a new division by zero without having to sort through warnings about code that was already there.
+
+[Review paths](#review-paths) · [Change filtering](#change-filtering) · [Background jobs](#background-jobs) · [GitHub comments](#github-comments) · [Local AI](#local-ai) · [Limits](#limits) · [Verification](#verification)
+
+## Review paths
+
+The browser workbench, manual GitHub commands and background worker share the same [rules](../lens/rules.py) and [change filter](../lens/changes.py). The workbench computes changed lines locally. Both GitHub paths read them from the PR patch.
+
+```mermaid
+flowchart TD
+    Browser["Browser workbench"] --> Web["FastAPI /api/review"]
+    Web --> Local["Compare original and updated text"]
+    Hook["Signed GitHub event"] --> Gate{"Eligible event?"}
+    Gate -->|No| Stop["Reject or ignore"]
+    Gate -->|Yes| Queue[("SQLite queue")]
+    Queue --> Worker["Worker"]
+    Worker --> Fetch["Read PR patch and file contents"]
+    CLI["Manual preview or post"] --> Fetch
+    Fetch --> Core["Parse Python and filter findings"]
+    Local --> Core
+    Core --> Output{"Review path?"}
+    Output -->|Browser| Cards["JSON and finding cards"]
+    Output -->|Preview| Preview["Terminal summary"]
+    Output -->|Publish| Check["Recheck commit and update PR summary"]
+```
+
+| Entry point | Input | Result |
+| --- | --- | --- |
+| [Browser](../lens/static/app.js) and [FastAPI](../lens/web.py) | The browser sends `source`, optional `before` and an `ai` flag to `POST /api/review`. | The UI shows findings and elapsed time. Comparison mode also shows how many warnings were hidden. Selecting a card highlights its line. Editing the source invalidates the previous result. |
+| [Manual PR review](../lens/bot.py) | A PR number identifies the current revision. A manual post also requires the full previewed commit SHA. | Preview prints a summary. An explicit post can create or edit the bot comment. Neither command needs a queue. |
+| [Webhook receiver](../lens/hooks.py) and [worker](../lens/bot.py) | A signed PR event identifies the repository, PR number and commit. | The receiver records eligible work in SQLite. A separately started worker with publishing enabled processes it. |
+
+The [Docker image](../Dockerfile) starts the browser workbench. The [container check](../.github/workflows/container.yml) builds and runs the image, then calls `GET /health`. The receiver, worker and Ollama have separate lifecycles.
+
+## Change filtering
+
+A diff hunk can start inside a function or a multiline expression. Parsing that fragment alone can lose the indentation and syntax needed to understand it. PatchLens uses `ast.parse` on the updated file without importing or executing the submitted program.
+
+1. **Identify changed lines.** For a local comparison, `SequenceMatcher` selects inserted and replaced lines in the updated text. Without an original version, the workbench checks the whole file. For GitHub, `added_lines` maps patch additions to new-file line numbers and the client fetches the file by its blob SHA.
+2. **Match findings to edits.** A finding has a start and end line. The filter reports its first changed line. If the span contains no changed line, the filter increments `filtered`.
+3. **Keep the scope precise.** PL102 covers just the bare `except:` header. Changing a log statement in its body should leave an existing header warning hidden. For a multiline expression, editing any line in its span can bring an older warning back into view.
+
+### Regression example
+
+In [`test_separated_lines`](../tests/test_regression.py), the original file contains only line 1. The edit appends a blank line and a division by zero.
+
+| Updated line | Source | Review decision |
+| ---: | --- | --- |
+| 1 | `x = a == None` | Hide PL104 because this comparison was already present. |
+| 2 | Blank line | Count the inserted line. It contains no expression to flag. |
+| 3 | `y = 1 / 0` | Report PL103 on the new line. |
+
+The expected finding lines are `[3]` and the hidden count is `1`. Reporting every warning would return `[1, 3]`. Dropping the blank line would move the new warning to line 2. The test catches both mistakes.
+
+Two companion tests cover edits to a handler body (`test_exception_body_only`) and a comment inserted above an existing comparison (`test_shifted_line`). An unchanged line can move without becoming a new finding.
+
+## Background jobs
+
+The separate `POST /webhooks/github` receiver verifies the signature against the raw request body and checks the event, repository and PR state. It accepts `opened`, `reopened`, `synchronize` and `ready_for_review` events for open, non-draft PRs from the configured repository.
+
+A single worker and a [SQLite queue](../lens/store.py) let a review survive a restart without requiring a separate message broker. The queue uses two unique keys. A delivery ID catches an exact replay. The combination of repository, PR number and head SHA catches separate deliveries for the same revision. A new commit gets a new job.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> running : Claim a due job
+    running --> done : Publish or confirm existing summary
+    running --> stale : PR or commit changed
+    running --> pending : Retry after a delay
+    running --> running : Reclaim expired lease
+    running --> failed : Permanent error or attempts exhausted
+```
+
+A claim increments the attempt count and grants a ten-minute lease. The transaction ends before network calls begin. If a worker stops, another claim can recover the job after expiry. A previous lease holder cannot complete a reclaimed job.
+
+Transient failures allow up to three attempts in total. The queue waits five seconds before the second attempt and ten before the third, or longer if GitHub requests it. Failed jobs remain available for inspection. Stale jobs stop because their requested revision is no longer eligible.
+
+## GitHub comments
+
+The [GitHub client](../lens/github.py) checks the PR head before review. It then looks for the app’s bot identity and the PatchLens marker in the same comment, scanning at most 300 comments. It checks the head again immediately before deciding whether to write.
+
+| Existing bot summary | Action | Result |
+| --- | --- | --- |
+| None found after a complete search | Create a comment | `created` |
+| Same body | Skip the write | `unchanged` |
+| Different body | Edit the existing comment | `updated` |
+
+If the search reaches three full pages without a match, publishing stops. If GitHub accepts a write but its reply is lost, a retry can find the existing summary. [`test_lost_reply`](../tests/test_pipeline.py) simulates this case and checks that only one write occurs.
+
+**Remaining risk.** SQLite and GitHub cannot commit a change together. Concurrent publishers, delayed comment visibility or a new commit between the last check and the write can still cause duplicate or outdated feedback. Run one worker and avoid simultaneous manual posts for the same PR.
+
+## Local AI
+
+The [Ollama adapter](../lens/assistant.py) adds optional explanations after the rules have determined the findings and line numbers. The workbench can request notes for the first five findings. A PR summary can include one note. Manual posts use rules only.
+
+Each explanation request includes a short excerpt of changed lines, capped at 160 characters per line. The adapter checks the response shape and line number. A well-formed explanation can still reverse the meaning of a comparison.
+
+For PL104, the model selects a reviewed explanation about equality and identity. PatchLens checks the exact wording and supplies the test idea. If the selection fails, a rule-based explanation remains available. Other model-generated wording needs human review. The [PL104 tests](../tests/test_pl104_ai.py) cover incorrect line numbers, misleading explanations and fallback behaviour.
+
+## Limits
+
+| Boundary | Behaviour |
+| --- | --- |
+| Source file | Up to 48,000 UTF-8 bytes and 1,500 lines. The four syntax rules cannot establish runtime correctness. |
+| Pull request | One configured repository, no forks, at most 100 changed files. The first 10 eligible Python files consume the review budget, including skipped candidates. |
+| Summary | Show up to 12 findings and retain the total. Missing patches, invalid source or inconsistent addition counts lead to a partial review. |
+| Data | The queue stores delivery IDs, job identifiers, status and retry metadata. The reviewer handles source in memory. Keep the app key outside the repository. |
+| Operations | The receiver and worker need access to the same writable SQLite database. Before adding workers, measure queue age, retry rates and rate-limit errors. Multiple publishers would need coordination per PR. |
+
+## Verification
+
+Run these checks from the repository root with the project environment installed.
+
+```sh
+.venv/bin/python -m unittest tests.test_regression -v
+.venv/bin/python -m tests.test_pipeline
+.venv/bin/python -m unittest discover -v
+```
+
+The pipeline simulation uses a fake GitHub client and a temporary database. [Recorded results](RESULTS.md) cover the separate live PR exercise and local benchmark. The [container guide](CONTAINER.md) explains how to check startup independently.
