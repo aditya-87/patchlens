@@ -1,0 +1,22 @@
+[
+  {"source": "def f(a=[]): pass", "expected": ["PL101"]},
+  {"source": "def f(*, options={}): pass", "expected": ["PL101"]},
+  {"source": "def f(a=list()): pass", "expected": ["PL101"]},
+  {"source": "def f(a=None): pass", "expected": []},
+  {"source": "def f(a=()): pass", "expected": []},
+  {"source": "try: x()\nexcept: pass", "expected": ["PL102"]},
+  {"source": "try: x()\nexcept ValueError: pass", "expected": []},
+  {"source": "x = 10/0", "expected": ["PL103"]},
+  {"source": "x = 10 // 0.0", "expected": ["PL103"]},
+  {"source": "x = 10 % 0", "expected": ["PL103"]},
+  {"source": "x = 10 / (1-1)", "expected": ["PL103"]},
+  {"source": "x = '%d' % 0", "expected": []},
+  {"source": "x = a / 2", "expected": []},
+  {"source": "if a != None: pass", "expected": ["PL104"]},
+  {"source": "if None == a: pass", "expected": ["PL104"]},
+  {"source": "if a is None: pass", "expected": []},
+  {"source": "# x = a == None", "expected": []},
+  {"source": "def f(a=[]):\n    return 4/0", "expected": ["PL101","PL103"]},
+  {"source": "x = 4/0\ny = a == None", "before": "x = 4/0", "expected": ["PL104"]},
+  {"source": "x = 4/0", "before": "x = 4/0", "expected": []}
+]
