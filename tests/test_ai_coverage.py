@@ -84,7 +84,8 @@ class CoverageTests(TestCase):
     def test_only_new_issues_beyond_line_40(self):
         old = "x = 1 / 0"
         text = old + "\n" + "# extra\n" * 55 + "if x == None: pass"
-        data = explain_findings(text, review(text, old), httpx.MockTransport(lambda r: reply(57)))
+        answer = "An identity check for None avoids calling a custom equality method."
+        data = explain_findings(text, review(text, old), httpx.MockTransport(lambda r: reply(57, observation=answer)))
         self.assertEqual(data["total"], 1)
         self.assertEqual(data["items"][0]["code"], "PL104")
         self.assertEqual(data["items"][0]["status"], "ready")

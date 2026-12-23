@@ -52,10 +52,15 @@ def summarize(api, number, sha, ai=False):
         if ai and tip is None and changed:
             item = suggest(text, report)
             if item["status"] == "ready":
-                tip = (f"**Local AI · verify manually** `{plain(name)}:{item['line']}`\n\n"
+                label = ("Selected by local AI from rule explanations"
+                         if item.get("observation_source") == "ai_selected" else "Local AI · verify manually")
+                tip = (f"**{label}** `{plain(name)}:{item['line']}`\n\n"
                        f"Observation: `{plain(item['observation'])}`\n\nTest idea: `{plain(item['test'])}`")
             else:
                 tip = "Local AI: " + item["status"] + ". Rule checks are independent."
+                if item.get("rule_explanation"):
+                    tip += (f"\n\n**Rule-based explanation** `{plain(name)}:{item['line']}`\n\n"
+                            f"{plain(item['rule_explanation'])}\n\nRule-based check: {plain(item['rule_test'])}")
     summary = [MARKER, f"## PatchLens · {total} finding(s) on changed lines",
                f"Commit `{sha[:12]}` · {checked} Python files checked · {skipped} skipped · "
                f"{ignored} removed or non-Python · {hidden} existing findings hidden."]
