@@ -76,8 +76,7 @@ The [tests](tests/) cover rule detection, changed-line filtering, AI response ha
 
 ## Persistent Review Queue
 
-PatchLens uses a SQLite-backed job queue to store review
-requests and manage their processing reliably.
+PatchLens uses a SQLite-backed job queue to store review requests and manage their processing reliably.
 
 ### Reliability features
 
@@ -92,19 +91,14 @@ requests and manage their processing reliably.
 
 The queue uses two unique identifiers to prevent redundant work.
 
-- **Delivery ID** prevents the same incoming event from being
-  processed repeatedly.
-- **Repository, pull request number and commit SHA** prevent
-  multiple events from creating duplicate review jobs for
-  the same code revision.
+- **Delivery ID** prevents the same incoming event from being processed repeatedly.
+- **Repository, pull request number and commit SHA** prevent multiple events from creating duplicate review jobs for the same code revision.
 
-A new commit on an existing pull request can still trigger
-a new review.
+A new commit on an existing pull request can still trigger a new review.
 
 ## GitHub Webhook Processing
 
-PatchLens includes a dedicated webhook receiver that validates
-incoming GitHub events before scheduling code reviews.
+PatchLens includes a dedicated webhook receiver that validates incoming GitHub events before scheduling code reviews.
 
 ### Event validation
 
@@ -127,16 +121,46 @@ incoming GitHub events before scheduling code reviews.
 | Forked pull request | Ignore |
 | Duplicate delivery | Skip duplicate processing |
 
-Eligible events are submitted to the persistent SQLite
-review queue for background processing.
+Eligible events are submitted to the persistent SQLite review queue for background processing.
 
-Webhook behaviour is currently tested using simulated
-GitHub deliveries. Live webhook deployment remains pending.
+Webhook behaviour is currently tested using simulated GitHub deliveries. Live webhook deployment remains pending.
+
+## GitHub App Integration
+
+PatchLens implements a GitHub REST API client for retrieving pull request changes and managing automated review summaries.
+
+### Authentication and permissions
+
+- JWT-based GitHub App authentication.
+- Repository-scoped installation access tokens.
+- Read-only preview mode.
+- Separate permissions for review publication.
+- Environment-based configuration.
+
+### Pull request operations
+
+- Retrieve pull request metadata and changed files.
+- Fetch source code for static analysis.
+- Verify the latest commit before publishing a review.
+- Create and update bot-generated review summaries.
+- Skip unchanged review comments.
+- Preserve comments belonging to other users.
+
+### API failure handling
+
+| Scenario | Behaviour |
+|----------|-----------|
+| HTTP 429 | Respect rate limit retry delays |
+| HTTP 503 | Identify temporary service failures |
+| Permission denied | Report non-retryable access errors |
+| Outdated commit | Prevent stale review publication |
+
+The GitHub client is currently tested using simulated API responses. Live installation and end-to-end validation remain pending.
 
 ## Roadmap
 
-- Integrate GitHub App authentication.
 - Connect background workers to the review engine.
+- Configure a live GitHub App installation.
 - Automate pull request analysis and review summaries.
 - Measure review accuracy and processing latency.
 - Containerize the application using Docker.
