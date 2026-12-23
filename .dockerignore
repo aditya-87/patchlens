@@ -1,0 +1,8 @@
+**
+!requirements.txt
+!lens/
+!lens/**
+**/__pycache__/
+**/*.pyc
+**/*.pem
+**/.env*
