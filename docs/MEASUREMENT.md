@@ -58,3 +58,17 @@ Try a shared default, an invalid integer, a zero divisor, a None comparison and 
 ## Live integration evidence
 
 Record the PR number, previewed commit, count of visible bot comments before and after a repeat, and what happened on a new commit. Report offline simulations separately. Never include a key, token, webhook secret or unredacted settings screenshot.
+
+## Compare AI discovery with the workbench
+
+Run these from the repository root with Ollama running. Keep the model fixed when comparing modes.
+
+```sh
+.venv/bin/python -m lens.benchmark --ai --model qwen2.5-coder:7b --details
+.venv/bin/python -m lens.benchmark --combined --model qwen2.5-coder:7b --details
+.venv/bin/python -m lens.benchmark --split logic --ai --model qwen2.5-coder:7b --details
+```
+
+The first command keeps the original 40 development edits and scans all changed lines independently. The second uses the workbench's rule and comparison exclusions with name checks enabled. It scores rule and AI findings together by line, listing rule findings separately in each detail row. Local comparison tables are informational and earn no detection credit. Skipped cases covered locally are complete. Inspect the status counts before comparing timings, since skipping a request saves time.
+
+The [logic set](../examples/logic_diffs.json) pairs ten incorrect implementations with ten correct ones. Each changes only the return expression under a written requirement. These are development examples. Keep the reserved split separate. A line match alone does not verify the explanation or test. Check both against the contract and record any incorrect predictions. The runner never executes submitted examples.

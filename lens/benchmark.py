@@ -10,23 +10,36 @@ from time import perf_counter
 from .ai_review import ai_review
 from .assistant import model_options
 from .changes import review
+from .boundaries import local_lines
 
 
-def measure(cases, *, scan=False, details=False, transport=None):
+def measure(cases, *, scan=False, combined=False, details=False, transport=None):
+    scan = scan or combined
+    reasons = Counter()
+    statuses = Counter()
     counts = Counter(tp=0, fp=0, fn=0, clean_cases_with_alerts=0, rejected=0, incomplete=0)
     missed = []
     times = []
     rows = []
     for case in cases:
         start = perf_counter()
-        report = review(case["source"], case["before"], check_names=True)
+        report = review(case["source"], case["before"], check_names=True, probe=combined)
         if scan:
-            result = ai_review(case["source"], report["changed"], transport)
+            rules = report["findings"] if combined else []
+            result = ai_review(case["source"], report["changed"], transport,
+                               rule_lines={r["line"] for r in rules},
+                               boundary_lines=local_lines(report) if combined else ())
+            statuses[result["status"]] += 1
+            reasons.update(result["rejected_by_reason"])
             counts["rejected"] += result["rejected"]
-            counts["incomplete"] += int(result["status"] != "ready")
+            counts["incomplete"] += int(result["status"] not in {
+                "ready", "covered by rules", "compared locally", "no changes"
+            })
             findings = result["findings"]
             expected = Counter(line for line, _ in case["expected"])
             actual = Counter(item["line"] for item in findings)
+            if combined:
+                actual.update(item["line"] for item in rules)
         else:
             findings = report["findings"]
             expected = Counter(tuple(pair) for pair in case["expected"])
@@ -42,6 +55,10 @@ def measure(cases, *, scan=False, details=False, transport=None):
             row = {"id": case["id"], "expected": case["expected"], "findings": findings}
             if scan:
                 row.update(status=result["status"], problems=result["problems"])
+                row["rejected_by_reason"] = result["rejected_by_reason"]
+                if combined:
+                    row["rule_findings"] = rules
+                    row["comparison_lines"] = sorted(local_lines(report))
             rows.append(row)
 
     tp, fp, fn = counts["tp"], counts["fp"], counts["fn"]
@@ -53,6 +70,9 @@ def measure(cases, *, scan=False, details=False, transport=None):
         "recall": round(tp / (tp + fn), 4) if tp + fn else None,
         "mean_seconds_per_review": round(mean(times), 6) if times else None,
     }
+    if scan:
+        output.update(mode="combined" if combined else "ai", statuses=dict(statuses),
+                      rejected_by_reason=dict(reasons))
     if details:
         output["details"] = rows
     return output
@@ -60,19 +80,22 @@ def measure(cases, *, scan=False, details=False, transport=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--split", choices=["development", "holdout", "mistakes"], default="development")
-    parser.add_argument("--ai", action="store_true", help="Score AI discovery by line. Uses local Ollama.")
+    parser.add_argument("--split", choices=["development", "holdout", "mistakes", "logic"], default="development")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--combined", action="store_true", help="Score rules and workbench AI by line.")
+    modes.add_argument("--ai", action="store_true", help="Score AI discovery by line. Uses local Ollama.")
     parser.add_argument("--model", help="Override PATCHLENS_MODEL for this run")
     parser.add_argument("--details", action="store_true", help="Include each result for manual verification")
     args = parser.parse_args()
     if args.model:
-        if not args.ai:
-            parser.error("--model requires --ai")
+        if not (args.ai or args.combined):
+            parser.error("--model requires --ai or --combined")
         os.environ["PATCHLENS_MODEL"] = args.model
-    filename = "mistake_diffs.json" if args.split == "mistakes" else "diffs.json"
+    filename = {"mistakes": "mistake_diffs.json", "logic": "logic_diffs.json"}.get(
+        args.split, "diffs.json")
     cases = json.loads((Path("examples") / filename).read_text(encoding="utf-8"))
     batch = [case for case in cases if case["split"] == args.split]
-    result = measure(batch, scan=args.ai, details=args.details)
+    result = measure(batch, scan=args.ai, combined=args.combined, details=args.details)
     print(json.dumps({"split": args.split, **result}, indent=2))
     if result["incomplete"]:
         raise SystemExit("Incomplete model benchmark. Check the model and inspect --details.")

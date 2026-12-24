@@ -1,0 +1,192 @@
+[
+  {
+    "id": "parity-bug",
+    "split": "logic",
+    "before": "def parity(n):\n    \"\"\"Return True for even integers and False for odd ones.\"\"\"\n    return None",
+    "source": "def parity(n):\n    \"\"\"Return True for even integers and False for odd ones.\"\"\"\n    return n % 2 == 1",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "parity-clean",
+    "split": "logic",
+    "before": "def parity(n):\n    \"\"\"Return True for even integers and False for odd ones.\"\"\"\n    return None",
+    "source": "def parity(n):\n    \"\"\"Return True for even integers and False for odd ones.\"\"\"\n    return n % 2 == 0",
+    "expected": []
+  },
+  {
+    "id": "area-bug",
+    "split": "logic",
+    "before": "def area(w, h):\n    \"\"\"Return the area of a rectangle with sides w and h.\"\"\"\n    return None",
+    "source": "def area(w, h):\n    \"\"\"Return the area of a rectangle with sides w and h.\"\"\"\n    return w + h",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "area-clean",
+    "split": "logic",
+    "before": "def area(w, h):\n    \"\"\"Return the area of a rectangle with sides w and h.\"\"\"\n    return None",
+    "source": "def area(w, h):\n    \"\"\"Return the area of a rectangle with sides w and h.\"\"\"\n    return w * h",
+    "expected": []
+  },
+  {
+    "id": "sale-bug",
+    "split": "logic",
+    "before": "def sale(price):\n    \"\"\"Return the final price after a 20 percent discount.\"\"\"\n    return None",
+    "source": "def sale(price):\n    \"\"\"Return the final price after a 20 percent discount.\"\"\"\n    return price * 0.2",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "sale-clean",
+    "split": "logic",
+    "before": "def sale(price):\n    \"\"\"Return the final price after a 20 percent discount.\"\"\"\n    return None",
+    "source": "def sale(price):\n    \"\"\"Return the final price after a 20 percent discount.\"\"\"\n    return price * 0.8",
+    "expected": []
+  },
+  {
+    "id": "minutes-bug",
+    "split": "logic",
+    "before": "def minutes(hours):\n    \"\"\"Convert whole hours into minutes.\"\"\"\n    return None",
+    "source": "def minutes(hours):\n    \"\"\"Convert whole hours into minutes.\"\"\"\n    return hours / 60",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "minutes-clean",
+    "split": "logic",
+    "before": "def minutes(hours):\n    \"\"\"Convert whole hours into minutes.\"\"\"\n    return None",
+    "source": "def minutes(hours):\n    \"\"\"Convert whole hours into minutes.\"\"\"\n    return hours * 60",
+    "expected": []
+  },
+  {
+    "id": "span-bug",
+    "split": "logic",
+    "before": "def span(start, end):\n    \"\"\"Count integers from start through end inclusive when start <= end.\"\"\"\n    return None",
+    "source": "def span(start, end):\n    \"\"\"Count integers from start through end inclusive when start <= end.\"\"\"\n    return end - start",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "span-clean",
+    "split": "logic",
+    "before": "def span(start, end):\n    \"\"\"Count integers from start through end inclusive when start <= end.\"\"\"\n    return None",
+    "source": "def span(start, end):\n    \"\"\"Count integers from start through end inclusive when start <= end.\"\"\"\n    return end - start + 1",
+    "expected": []
+  },
+  {
+    "id": "eligible-bug",
+    "split": "logic",
+    "before": "def eligible(active, paid):\n    \"\"\"Return True only when both boolean flags are True, otherwise False.\"\"\"\n    return None",
+    "source": "def eligible(active, paid):\n    \"\"\"Return True only when both boolean flags are True, otherwise False.\"\"\"\n    return active or paid",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "eligible-clean",
+    "split": "logic",
+    "before": "def eligible(active, paid):\n    \"\"\"Return True only when both boolean flags are True, otherwise False.\"\"\"\n    return None",
+    "source": "def eligible(active, paid):\n    \"\"\"Return True only when both boolean flags are True, otherwise False.\"\"\"\n    return active and paid",
+    "expected": []
+  },
+  {
+    "id": "initial-bug",
+    "split": "logic",
+    "before": "def initial(text):\n    \"\"\"Return the first character of a nonempty string.\"\"\"\n    return None",
+    "source": "def initial(text):\n    \"\"\"Return the first character of a nonempty string.\"\"\"\n    return text[-1]",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "initial-clean",
+    "split": "logic",
+    "before": "def initial(text):\n    \"\"\"Return the first character of a nonempty string.\"\"\"\n    return None",
+    "source": "def initial(text):\n    \"\"\"Return the first character of a nonempty string.\"\"\"\n    return text[0]",
+    "expected": []
+  },
+  {
+    "id": "midpoint-bug",
+    "split": "logic",
+    "before": "def midpoint(a, b):\n    \"\"\"Return the arithmetic mean of two numbers.\"\"\"\n    return None",
+    "source": "def midpoint(a, b):\n    \"\"\"Return the arithmetic mean of two numbers.\"\"\"\n    return a + b / 2",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "midpoint-clean",
+    "split": "logic",
+    "before": "def midpoint(a, b):\n    \"\"\"Return the arithmetic mean of two numbers.\"\"\"\n    return None",
+    "source": "def midpoint(a, b):\n    \"\"\"Return the arithmetic mean of two numbers.\"\"\"\n    return (a + b) / 2",
+    "expected": []
+  },
+  {
+    "id": "distance-bug",
+    "split": "logic",
+    "before": "def distance(a, b):\n    \"\"\"Return the absolute distance between the two integers.\"\"\"\n    return None",
+    "source": "def distance(a, b):\n    \"\"\"Return the absolute distance between the two integers.\"\"\"\n    return a - b",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "distance-clean",
+    "split": "logic",
+    "before": "def distance(a, b):\n    \"\"\"Return the absolute distance between the two integers.\"\"\"\n    return None",
+    "source": "def distance(a, b):\n    \"\"\"Return the absolute distance between the two integers.\"\"\"\n    return abs(a - b)",
+    "expected": []
+  },
+  {
+    "id": "net-bug",
+    "split": "logic",
+    "before": "def net(gross, fee):\n    \"\"\"Return the amount left after subtracting the fee from gross.\"\"\"\n    return None",
+    "source": "def net(gross, fee):\n    \"\"\"Return the amount left after subtracting the fee from gross.\"\"\"\n    return fee - gross",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "net-clean",
+    "split": "logic",
+    "before": "def net(gross, fee):\n    \"\"\"Return the amount left after subtracting the fee from gross.\"\"\"\n    return None",
+    "source": "def net(gross, fee):\n    \"\"\"Return the amount left after subtracting the fee from gross.\"\"\"\n    return gross - fee",
+    "expected": []
+  }
+]

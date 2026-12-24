@@ -189,6 +189,7 @@ const rejectionLabels = {
     rule_line: 'Line already flagged by a rule',
     outside_target: 'Line outside this block’s review targets',
     bad_quote: 'Missing, mismatched or insufficient quote',
+    same_result: 'Test gives identical expected and actual results',
     duplicate: 'Repeated line and quote',
     malformed: 'Invalid suggestion format'
 };

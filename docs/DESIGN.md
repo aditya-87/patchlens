@@ -125,7 +125,11 @@ With a missing or blank original, AI modes in the workbench and the default file
 
 ## AI bug scan
 
-The preview scanner sends one changed top-level function or method per request, with module imports. Nested definitions travel with their parent. Other changed lines form a final block. The scanner excludes blank lines and standalone comments. By default the workbench, file scanner and PR preview also exclude lines with existing rule findings from the list of eligible targets. These lines can still appear as context. Blocks without targets need no model request. This trades the chance to find another problem on the same line for less duplicate feedback. The standalone file scanner supports `--include-flagged` for an independent check.
+The preview scanner sends one changed top-level function or method per request, with module imports. Nested definitions travel with their parent. Other changed lines form a final block with their enclosing module statements where available. For directly referenced names the scanner can add simple module assignments and function signatures as numbered context, up to 40 extra lines and 4,000 bytes within the request limit. One-line definitions include the body. This heuristic can miss indirect dependencies and ambiguous scopes. Only the original eligible lines can receive suggestions.
+
+The scanner rejects a narrow class of contradictory test ideas when explicitly labeled expected and actual simple literal outputs are identical. This check cannot establish whether other predictions are true.
+
+The scanner excludes blank lines and standalone comments. By default the workbench, file scanner and PR preview also exclude lines with existing rule findings from the list of eligible targets. These lines can still appear as context. Blocks without targets need no model request. This trades the chance to find another problem on the same line for less duplicate feedback. The standalone file scanner supports `--include-flagged` for an independent check.
 
 The response schema lists each block's eligible line numbers. PatchLens checks those numbers again after decoding. It rejects incomplete or oversized batches, then checks the remaining items individually. One malformed item cannot hide an otherwise valid sibling. The scan reports counts of malformed suggestions, rule overlaps, ineligible locations, inadequate quotes and duplicate line and quote pairs. These checks cannot establish that a diagnosis or its test is correct.
 
