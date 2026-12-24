@@ -1,6 +1,6 @@
 # PatchLens
 
-**Review Python changes with 18 static checks and an optional local AI bug scan.** PatchLens checks a full file for context, highlights findings on edited lines and updates one GitHub summary. It never executes submitted code.
+**Review Python changes with 21 static checks and an optional local AI bug scan.** PatchLens checks a full file for context, highlights findings on edited lines and updates one GitHub summary. It never executes submitted code.
 
 Try **Student report · 50 lines** in the [workbench](#running-locally). The ten findings include a misspelled name, an invalid call and a possible empty-input failure. **Corrected report · 50 lines** shows zero. Both examples work without Ollama or GitHub credentials.
 
@@ -9,7 +9,7 @@ Try **Student report · 50 lines** in the [workbench](#running-locally). The ten
 | 40 development edits | 19 of 20 | 1 | 0 |
 | 12 reserved edits | 4 of 6 | 2 | 0 |
 
-The [diff benchmark](docs/MEASUREMENT.md) matches the exact line and rule code on small, hand-written changes. These counts cover the 18 rules only. Real projects can produce false alarms. The separate 34-case suite includes two extra warnings.
+The [diff benchmark](docs/MEASUREMENT.md) matches the exact line and rule code on small, hand-written changes. These cases cover PL101 to PL118. PL119 to PL121 are checked by unit tests only. Real projects can produce false alarms. The separate 34-case suite includes two extra warnings.
 
 Try **Delivery fee · boundary** to see how changing `>=` to `>` affects an order of exactly 500. The workbench compares three integer inputs locally. The [demo](docs/DEMO.md) explains why an AI suggestion can quote the right line and still recommend the wrong test.
 
@@ -104,7 +104,7 @@ The [Dockerfile](Dockerfile) runs Uvicorn as a non-root user and checks `/health
 
 | Workflow | What you can do |
 | --- | --- |
-| Single file | Run 18 Python checks from the command line or browser. |
+| Single file | Run 21 Python checks from the command line or browser. |
 | Compare versions | Paste an original and an updated file to isolate warnings that touch edits. |
 | Inspect a finding | Jump to its line, read a suggested fix and copy the review as Markdown. |
 | Explore a test idea | Read built-in explanations and test ideas, or ask a local model to explain a finding. |
@@ -134,6 +134,9 @@ The [Dockerfile](Dockerfile) runs Uvicorn as a non-root user and checks `/health
 | PL116 | Warning | `status is 200` | Equal values can be separate objects, so an identity comparison can give an unintended result. | Use == or != to compare values. Reserve identity checks for singletons such as None. |
 | PL117 | Error | `int("two")` | The supplied string cannot be parsed as a base-ten integer. | Pass decimal text to int or explicitly specify the intended base. |
 | PL118 | Error | `x, y = [1]` | The number of values cannot satisfy this unpacking assignment. | Match the number of targets to the values or use a starred target for extra values. |
+| PL119 | Warning | `for x in items: items.remove(x)` | Changing the size of a collection during iteration can skip items or raise RuntimeError. | Loop over a copy, such as `list(items)`, or build a new collection. |
+| PL120 | Warning | `a = items.sort()` | `sort` and `reverse` change a list in place and return `None`. | Call the method on its own line, or use `sorted` or `reversed`. |
+| PL121 | Error | `raise NotImplemented` | `NotImplemented` is not an exception, so raising it produces a `TypeError`. | Raise `NotImplementedError` instead. |
 
 The [catalog](lens/catalog.py) supplies the messages, reasons and test ideas. The command line, browser and GitHub integration check names by default. For partial snippets, turn off **Check names** or use `python3 -m lens.rules --snippet file.py`. The rule engine remains usable with just Python.
 
@@ -254,7 +257,7 @@ Select **AI explanations** and run a review. The [adapter](lens/assistant.py) ca
 
 The explanation counts cover every finding. For example, when the model selects five reviewed reasons for the ten findings in **Student report**, the workbench shows five AI-selected and five rule-based explanations. A failed request also uses a rule-based explanation.
 
-All 18 rules provide a test idea and an explanation if the model is unavailable or its answer fails validation. For PL101 and PL102, Ollama can write an explanation. If that fails, it gets one chance to select a reviewed reason. PL103 through PL118 use reviewed choices from the start to avoid inventing requirements or reversing the meaning of a comparison. The workbench distinguishes AI-written, AI-selected and rule-based reasons. Verify generated wording before acting on it.
+All 21 rules provide a test idea and an explanation if the model is unavailable or its answer fails validation. For PL101 and PL102, Ollama can write an explanation. If that fails, it gets one chance to select a reviewed reason. PL103 through PL121 use reviewed choices from the start to avoid inventing requirements or reversing the meaning of a comparison. The workbench distinguishes AI-written, AI-selected and rule-based reasons. Verify generated wording before acting on it.
 
 ### Look beyond the rule set
 

@@ -182,4 +182,31 @@ RULES = {
         ),
         "Try the expected sequence length and a sequence with one fewer or one more value.",
     ),
+    "PL119": Rule(
+        "warning", "Collection changed while looping",
+        "Loop over a copy, such as list(items), or build a new collection.",
+        (
+            "Changing the size of a collection during iteration can skip items or raise RuntimeError.",
+            "The loop and the change use the same collection, so the loop may not visit what you expect.",
+        ),
+        "Try two matching values next to each other and check that both are handled.",
+    ),
+    "PL120": Rule(
+        "warning", "Saved result of an in-place method",
+        "Call sort or reverse on its own line, or use sorted or reversed to get a result.",
+        (
+            "The list methods sort and reverse change the list in place and return None.",
+            "Saving or returning this result can pass None to later code instead of a list.",
+        ),
+        "Check that the saved or returned value contains the expected items in order.",
+    ),
+    "PL121": Rule(
+        "error", "Raising NotImplemented",
+        "Raise NotImplementedError instead.",
+        (
+            "NotImplemented is not an exception, so raising it produces a TypeError.",
+            "NotImplemented is a value for comparison and arithmetic methods to return, not an error to raise.",
+        ),
+        "Call the method and check that it raises NotImplementedError.",
+    ),
 }

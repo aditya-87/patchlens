@@ -62,7 +62,9 @@ Two companion tests cover edits to a handler body (`test_exception_body_only`) a
 
 PL112 binds inert placeholders to plain top-level signatures. It skips decorators, indirect calls and argument expansion. PL113 considers top-level imports and exempts explicit re-exports and package initializers on file-based paths. PL114 looks for a missing name anywhere in the file. A binding in a different function can mask an error. Star imports disable this check. PL115 considers a final conditional that can fall through in a function returning a value. Intentional implicit returns can also trigger it.
 
-The 18 rules share a [message catalog](../lens/catalog.py) across the CLI, browser, GitHub and AI explanations. A rule has a code, severity, reason choices, fix and test idea. To add one, implement the check, register those fields and add both a triggering and a clean example.
+PL119 follows a loop over a plain name and flags calls or `del` statements that shrink or grow it, unless the loop is left afterward. It ignores `append`, which worklists use on purpose, and does not follow aliases or attributes. PL120 cannot know the receiver's type for `sort`, so a custom method that returns a value can trigger it. It flags `reverse` only when the previous statement shows the receiver is a list.
+
+The 21 rules share a [message catalog](../lens/catalog.py) across the CLI, browser, GitHub and AI explanations. A rule has a code, severity, reason choices, fix and test idea. To add one, implement the check, register those fields and add both a triggering and a clean example.
 
 ## Background jobs
 
@@ -107,7 +109,7 @@ The [Ollama adapter](../lens/assistant.py) adds optional explanations after the 
 
 Each explanation request includes a short excerpt of changed lines, capped at 160 characters per line. The adapter checks the response shape and line number. A well-formed explanation can still reverse the meaning of a comparison.
 
-PL101 and PL102 start with a short generated explanation. A failed validation narrows the retry to a set of reviewed reasons. PL103 through PL118 start with reviewed choices because an unconstrained reply could invent required behavior for a zero divisor or reverse the meaning of equality. PatchLens checks every selection against the allowed text and supplies test plans for all 18 rules. If the model fails, the first reviewed reason is shown as rule-based. The original failure status remains available and the fallback does not increase the model success count. The [coverage tests](../tests/test_ai_coverage.py) exercise both paths.
+PL101 and PL102 start with a short generated explanation. A failed validation narrows the retry to a set of reviewed reasons. PL103 through PL121 start with reviewed choices because an unconstrained reply could invent required behavior for a zero divisor or reverse the meaning of equality. PatchLens checks every selection against the allowed text and supplies test plans for all 21 rules. If the model fails, the first reviewed reason is shown as rule-based. The original failure status remains available and the fallback does not increase the model success count. The [coverage tests](../tests/test_ai_coverage.py) exercise both paths.
 
 ## Integer boundary comparisons
 

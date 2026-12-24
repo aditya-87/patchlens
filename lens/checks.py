@@ -396,7 +396,15 @@ class Checks:
                         break
         elif isinstance(node, ast.Call):
             self.call(node)
-        elif isinstance(node, ast.Assign):
+        elif isinstance(node, (ast.For, ast.AsyncFor)):
+            self.loop_changes(node)
+        elif isinstance(node, ast.Raise):
+            error = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+            if isinstance(error, ast.Name) and error.id == "NotImplemented" and not self.bound[error.id]:
+                self.add(node, "PL121")
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.Return)):
+            self.saved_in_place(node)
+        if isinstance(node, ast.Assign):
             length = size(node.value)
             for target in node.targets:
                 if length is None or not isinstance(target, SEQUENCES):
@@ -405,6 +413,56 @@ class Checks:
                 needed = len(target.elts) - starred
                 if length < needed or (not starred and length != needed):
                     self.add(target, "PL118", f"{length} values for {needed} required targets")
+
+    def loop_changes(self, loop):
+        """Report size changes to the looped name unless the loop is left right after."""
+        if not isinstance(loop.iter, ast.Name):
+            return
+        name = loop.iter.id
+
+        def is_name(node):
+            return isinstance(node, ast.Name) and node.id == name
+
+        def changes(stmt):
+            if isinstance(stmt, ast.Delete):
+                return any(isinstance(t, ast.Subscript) and is_name(t.value)
+                           and not isinstance(t.slice, ast.Slice) for t in stmt.targets)
+            if not isinstance(stmt, (ast.Expr, ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                return False
+            return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                       and n.func.attr in ("remove", "insert", "pop", "clear") and is_name(n.func.value)
+                       for n in ast.walk(stmt))
+
+        def scan(block, leaves, inner):
+            for i, stmt in enumerate(block):
+                if isinstance(stmt, SCOPES):
+                    continue
+                # A break in a nested loop does not leave the loop being checked.
+                exits = (ast.Return, ast.Raise) if inner else (ast.Return, ast.Raise, ast.Break)
+                done = leaves or any(isinstance(s, exits) for s in block[i:])
+                seen = any(f.code == "PL119" and f.line == stmt.lineno for f in self.issues)
+                if not seen and changes(stmt) and not done:
+                    self.add(stmt, "PL119", name[:40])
+                nested = inner or isinstance(stmt, (ast.For, ast.AsyncFor, ast.While))
+                parts = [getattr(stmt, f, []) for f in ("body", "orelse", "finalbody")]
+                parts += [p.body for p in getattr(stmt, "handlers", []) + getattr(stmt, "cases", [])]
+                for part in parts:
+                    scan(part, done, nested)
+
+        # A loop that rebinds the name may be changing a different object.
+        if not any(is_name(n) and isinstance(n.ctx, ast.Store) for s in loop.body for n in ast.walk(s)):
+            scan(loop.body, False, False)
+
+    def saved_in_place(self, node):
+        call = node.value
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and not call.args):
+            return
+        method = call.func.attr
+        # Other libraries have sort and reverse methods that do return a value.
+        if method == "sort" and all(k.arg in ("key", "reverse") for k in call.keywords):
+            self.add(call, "PL120", "sort")
+        elif method == "reverse" and not call.keywords and kind(self.prior(call.func.value)) is list:
+            self.add(call, "PL120", "reverse")
 
     def run(self):
         self.names()
