@@ -14,7 +14,7 @@ Use the [Python setup](../README.md#getting-started) and open two terminals at t
 .venv/bin/python -m uvicorn lens.web:app --host 127.0.0.1 --port 8000
 ```
 
-Open [the browser workbench](http://127.0.0.1:8000). Select **Updated invoice**, leave **Local AI** off and open the **Original** tab. Keep [the results table](RESULTS.md#live-github-validation) open in a second tab.
+Open [the browser workbench](http://127.0.0.1:8000). Select **Updated invoice**, choose **Rules only** and open the **Original** tab. Keep [the results table](RESULTS.md#live-github-validation) open in a second tab.
 
 **Terminal 2** checks the setup before recording.
 
@@ -23,7 +23,7 @@ curl -sS http://127.0.0.1:8000/health
 .venv/bin/python -m unittest discover
 ```
 
-Look for `{"status":"ok"}` and a passing test suite. The documented revision ran 78 tests. Clear the terminal before starting the walkthrough.
+Look for `{"status":"ok"}` and a passing test suite. The original release ran 78 tests. The expanded suite includes more cases. Clear the terminal before starting the walkthrough.
 
 ## Walkthrough
 
@@ -42,7 +42,7 @@ Select the **PL103** card. It highlights `return amount / 0` on line 8. Change t
 | Updated invoice | 1 | 1 | The new division by zero overlaps the edit. |
 | After changing the divisor | 0 | 1 | The old comparison is still outside the changed lines. |
 
-> The warning disappears because the divisor is no longer zero. The right business calculation still depends on the actual quantity. These four rules cannot tell us what the quantity should be.
+> The warning disappears because the divisor is no longer zero. The right business calculation still depends on the actual quantity. These checks cannot tell us what the quantity should be.
 
 ### 0:45–1:05 · Explain the AI boundary
 
@@ -76,11 +76,41 @@ Comment writes: 1
 .venv/bin/python -m lens.evaluate
 ```
 
-Point to `tp`, `fp`, `fn` and `mismatched_examples`. The benchmark should report 11 matches, no extra rule codes and two misses in examples 3 and 11. Timing varies by machine.
+Point to `tp`, `fp`, `fn` and `mismatched_examples`. The original set now gives 13 matches and no misses. The extended set reports 17 matches, two extra warnings and two misses. Timing varies by machine.
 
-> The rules caught 11 of 13 labelled issues on 20 synthetic examples. One miss was a divisor written as one minus one. The rule recognizes a literal zero and leaves computed expressions unevaluated. The timing covers local comparison and rule checks only.
+> The updated rules recognize one minus one as a zero divisor. In the separate extended set, they still miss a call made through an alias and a divisor that depends on a variable. The timing covers local comparison and rule checks only.
 
 Stop the workbench with **Control+C** in Terminal 1.
+
+## Check the 50-line examples
+
+Select **Student report · 50 lines**. Expect ten findings with **Check names** enabled. Select PL114 on line 40. Correct `socre` to `score` and run again to see nine findings. Select **Corrected report · 50 lines** for zero. Each example starts in **Rules only** mode.
+
+In the original student report, inspect PL105 on line 6. An empty list makes the divisor zero. Two zero marks give a valid average of `0.0`. The corrected example chooses to raise `ValueError` for empty input. Returning zero would be a separate design choice.
+
+## Compare a delivery fee at the cutoff
+
+Select **Delivery fee · boundary**. The docstring promises free delivery for orders of 500 or more. The updated line deliberately changes `>=` to `>`. Expect zero rule findings and one local comparison.
+
+| Order total | Original fee | Updated fee | Required fee |
+| ---: | ---: | ---: | ---: |
+| 499 | 50 | 50 | 50 |
+| 500 | 0 | 50 | 0 |
+| 501 | 0 | 0 | 0 |
+
+The original and updated versions agree at 499. An AI suggestion that expects free delivery at 499 quotes the right line but contradicts the requirement. The regression test that catches this edit is `assert delivery_fee(500) == 0`.
+
+Run **AI bug scan**. The only changed line already has a local comparison, so the model receives no request. **Copy report** includes the three inputs. Restore `>=` in **Updated** and review again. The comparison disappears because the versions now match.
+
+For a separate test of **AI bug scan**, paste this into **Blank file**.
+
+```python
+def area(width, height):
+    """Return the area of a rectangle."""
+    return width + height
+```
+
+The static checks give zero. A useful model suggestion would cite the addition on line 3. Manually check a rectangle with sides 2 and 3. Its area is 6 and the code returns 5. A model may miss it. Check the reported scan status before interpreting an empty result.
 
 ## Optional live model check
 
@@ -93,8 +123,8 @@ def discount(price, member=None):
     return price * 0.9 if member else price
 ```
 
-1. Leave **Local AI** off and choose **Run review**. Expect one PL104 finding on line 2.
-2. Enable **Local AI** and run again. The count stays at one. Look for a reviewed observation or a labelled fallback. A fallback confirms that the rule still works when the model cannot provide an answer.
+1. Choose **Rules only** and choose **Run review**. Expect one PL104 finding on line 2.
+2. Select **AI explanations** and run again. The count stays at one. Look for a reviewed observation or a labelled fallback. A fallback confirms that the rule still works when the model cannot provide an answer.
 3. Change `member == None` to `member is None` and run again. The rule count should become zero. An optional general test idea does not count as a finding.
 
 This short example uses different line numbers from the original [discount file](../examples/discount.py) on PR #13.

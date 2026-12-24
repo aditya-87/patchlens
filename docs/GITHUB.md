@@ -30,13 +30,13 @@ From a standalone checkout run these commands with the correct number. The day g
 .venv/bin/python -m lens.bot preview 7 --ai
 ```
 
-Preview requests read permissions for contents and PRs. The second command can send a short extract to the **local** Ollama service. A preview prints an exact head SHA. Confirm the repository, number, commit, findings and file paths. If ready to publish, replace SHA_FROM_PREVIEW with all 40 characters from the rules-only preview.
+Preview requests read permissions for contents and PRs. The second command can send a short extract to the **local** Ollama service. For a separate bug search, use `.venv/bin/python -m lens.bot preview 7 --scan`. This sends changed functions and imports to the loopback Ollama endpoint. Check every suggestion yourself. A preview prints an exact head SHA. Confirm the repository, number, commit, findings and file paths. If ready to publish, replace SHA_FROM_PREVIEW with all 40 characters from the rules-only preview.
 
 ```sh
 .venv/bin/python -m lens.bot post 7 --sha SHA_FROM_PREVIEW
 ```
 
-This writes a real GitHub comment. Manual publication uses the four rules only. Run it again on the same commit to see “unchanged”. After a fix, push the new commit, preview it and post using its new SHA. Expect one updated summary. Check the PR conversation. Never post to another person's repository without permission. Keep a redacted screenshot if you want demo evidence.
+This writes a real GitHub comment. Manual publication and the worker both use static checks only. Run it again on the same commit to see “unchanged”. After a fix, push the new commit, preview it and post using its new SHA. Expect one updated summary. Check the PR conversation. Never post to another person's repository without permission. Keep a redacted screenshot if you want demo evidence.
 
 ## Optional event processing
 
@@ -48,7 +48,7 @@ The receiver and worker are separate processes. Run the simulation first. For a 
 .venv/bin/python -m lens.bot worker --publish
 ```
 
-The receiver is loopback-only. GitHub cannot reach it without your own HTTPS ingress. Run a single worker from the same checkout and working directory as the receiver. The worker writes live PR summaries. The extra flag `--ai` will include unverified local model text in automatic comments. Leave it off for the controlled demo. Stop with Control+C. Look at status again. Disable webhooks and uninstall the practice app after testing if no longer needed.
+The receiver is loopback-only. GitHub cannot reach it without your own HTTPS ingress. Run a single worker from the same checkout and working directory as the receiver. The worker writes live PR summaries. AI text is preview-only, so the worker rejects `--ai` and `--scan`. Stop with Control+C. Look at status again. Disable webhooks and uninstall the practice app after testing if no longer needed.
 
 ## Troubleshooting
 

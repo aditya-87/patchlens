@@ -1,0 +1,50 @@
+"""A student report with mistakes for static review."""
+import math
+
+
+def average(marks):
+    return sum(marks) / len(marks)
+
+
+def grade(score):
+    if score >= 90:
+        return "A"
+    if score >= 75:
+        return "B"
+
+
+def eligible(letter):
+    if letter == "A" or "B":
+        return True
+    return False
+
+
+def message(name, letter):
+    labels = {"A": "Excellent", "A": "Good", "C": "Keep going"}
+    return f"{name}: {labels[letter]}"
+
+
+def footer():
+    return "Pass mark: " + 40
+
+
+def show_score(score):
+    return f"{score:.1f}%"
+    print("Finished")
+
+
+def report(name, marks):
+    score = average(marks)
+    letter = grade(score)
+    print(message(name))
+    print(show_score(socre))
+    if eligible(letter):
+        print("Eligible for award")
+    print(footer())
+
+
+if __name__ == "__main__":
+    students = ["Asha", "Sam"]
+    student = students[2]
+    scores = [83, 79, 78]
+    report(student, scores)

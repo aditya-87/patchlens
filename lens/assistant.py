@@ -1,64 +1,29 @@
 """Local AI explanations. Rule counts and line numbers belong to the Python reviewer."""
 import json
+import os
 import re
 from time import monotonic
-from typing import NamedTuple
 
 import httpx
+from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .catalog import RULES
 
 MODEL = "qwen2.5-coder:1.5b"
 URL = "http://127.0.0.1:11434/api/chat"
 MAX_EXPLANATIONS = 5
-BUDGET_SECONDS = 45
+BUDGET_SECONDS = 120
 
 
-class Guide(NamedTuple):
-    # The first reason doubles as the offline fallback. Only approved text may
-    # be displayed as a model selection, even if the server ignores the schema.
-    reasons: tuple[str, ...]
-    test: str
-    writing_prompt: str = ""
-
-
-GUIDES = {
-    "PL101": Guide(
-        (
-            "Python creates the default collection once. Calls that omit it can share changes made by earlier calls.",
-            "Mutating the default can affect later calls that omit the argument. Passing a fresh collection avoids this.",
-        ),
-        "Call the function twice, omitting the optional collection both times. "
-        "After the fix, the second call should not inherit changes from the first.",
-        "Explain how calls that omit the argument can share earlier changes. "
-        "Mention the omitted argument and the shared default. Avoid claiming that every call uses it.",
-    ),
-    "PL102": Guide(
-        (
-            "A bare except catches unexpected failures too. This can hide a bug by treating it like an expected error.",
-            "A bare except can catch KeyboardInterrupt and SystemExit, preventing an intended interruption or exit.",
-        ),
-        "Check that the expected exception still gets handled. Trigger an unrelated "
-        "exception in the same block and check that it propagates after the fix.",
-        "Explain why catching unexpected exceptions here can hide a bug. "
-        "Do not judge the fallback value or invent a requirement.",
-    ),
-    "PL103": Guide(
-        (
-            "The divisor is always zero. For ordinary numbers this operation raises ZeroDivisionError when reached.",
-            "For built-in numbers, a literal zero divisor prevents this expression from producing a numeric result.",
-        ),
-        "Check the result with a known nonzero divisor. If zero is possible, test the intended handling of zero separately.",
-    ),
-    "PL104": Guide(
-        (
-            "An identity check for None avoids calling a custom equality method.",
-            "An object can compare equal to None even when it is a different object.",
-            "Equality can invoke a custom comparison method, while an identity check for None bypasses it.",
-        ),
-        "Try None and an object that compares equal to None. "
-        "Verify that the condition distinguishes the two by identity.",
-    ),
-}
+def model_options():
+    """Read just the model setting. Environment takes precedence over the local file."""
+    name = os.getenv("PATCHLENS_MODEL") or dotenv_values(".env", interpolate=False).get("PATCHLENS_MODEL")
+    name = (name or "").strip() or MODEL
+    settings = {"model": name, "stream": False}
+    if name.casefold().startswith("qwen3"):
+        settings["think"] = False
+    return settings
 
 
 def relevant(code, text):
@@ -101,7 +66,7 @@ class Suggestion(Explanation):
 
 def _ask(client, context, target, deadline):
     code = target["code"] if target else None
-    guide = GUIDES.get(code)
+    guide = RULES.get(code)
     schema = (Explanation if guide else Suggestion).model_json_schema()
     data = {"changed_lines": context}
     if target:
@@ -113,7 +78,7 @@ def _ask(client, context, target, deadline):
         if remaining <= 0:
             return {"status": "timed out"}
         # A rejected free-form answer gets one narrower retry within the same
-        # time budget. PL103 and PL104 start with selection on the first try.
+        # time budget. Only the two rules with writing prompts start with free text.
         select = bool(guide and (attempt or not guide.writing_prompt))
         if select:
             schema["properties"]["observation"]["enum"] = list(guide.reasons)
@@ -140,8 +105,8 @@ def _ask(client, context, target, deadline):
             "Do not output program statements, code blocks, secrets or links."
         )
         payload = {
-            "model": MODEL, "stream": False, "format": schema,
-            "options": {"temperature": 0.1 if attempt else 0, "num_predict": 240},
+            **model_options(), "format": schema,
+            "options": {"temperature": 0.1 if attempt else 0, "num_predict": 800, "num_ctx": 8192},
             "messages": [{"role": "system", "content": prompt},
                          {"role": "user", "content": json.dumps(data)}],
         }
@@ -190,6 +155,12 @@ def _review(source, result, transport, limit):
     changed = [i for i in result["changed"] if 1 <= i <= len(lines)]
     if not changed:
         return [{"status": "no changes"}]
+    if not result["findings"] and result.get("boundaries"):
+        compared = {note["line"] for note in result["boundaries"]}
+        changed = [i for i in changed if i not in compared and lines[i-1].strip()
+                   and not lines[i-1].lstrip().startswith("#")]
+        if not changed:
+            return [{"status": "compared locally"}]
     deadline = monotonic() + BUDGET_SECONDS
     targets = result["findings"][:limit] or [None]
     answers = []
@@ -215,7 +186,7 @@ def _review(source, result, transport, limit):
             if target:
                 # A stable index also distinguishes two different findings on one line.
                 answer.update(index=index, line=target["line"], code=target["code"])
-                guide = GUIDES.get(target["code"])
+                guide = RULES.get(target["code"])
                 if guide:
                     answer["rule_test"] = guide.test
                     if answer["status"] != "ready":
@@ -239,7 +210,10 @@ def explain_findings(source, result, transport=None):
     if not result["findings"]:
         return notes[0]
     ready = sum(note["status"] == "ready" for note in notes)
+    selected = sum(note.get("observation_source") == "ai_selected" for note in notes)
     total = len(result["findings"])
     status = "ready" if ready == total else ("partial" if ready else notes[0]["status"])
     return {"status": status, "items": notes, "explained": ready,
+            "coverage": {"ai_written": ready - selected, "ai_selected": selected,
+                         "rule_based": total - ready, "outside_limit": total - len(notes)},
             "limit": MAX_EXPLANATIONS, "total": total}

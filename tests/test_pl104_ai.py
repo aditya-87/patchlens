@@ -9,7 +9,8 @@ from lens.assistant import explain_findings, suggest
 from lens.changes import review
 
 
-SOURCE = "def discount(price, member=None):\n    if member == None:\n        return price\n"
+# Complete the non-None branch so this fixture isolates PL104 from missing-return warnings.
+SOURCE = "def discount(price, member=None):\n    if member == None:\n        return price\n    return price * 0.9 if member else price\n"
 OBSERVATION = "An identity check for None avoids calling a custom equality method."
 
 

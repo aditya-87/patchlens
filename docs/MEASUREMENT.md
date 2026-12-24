@@ -2,9 +2,37 @@
 
 Run `.venv/bin/python -m lens.evaluate` from the repository. It compares counts of rule codes per example with a small hand-written reference set. It does not score line positions or language-model suggestions. Add a separate test for line positions when that is the question.
 
-## Reference baseline
+## Two rule-code sets
 
-20 synthetic cases. The supplied implementation found 11 of 13 intended issues with zero extra rule codes in that set. It misses `list()` as a default argument and a computed divisor of `1-1`. The benchmark deliberately retains these cases. A high score on hand-written examples cannot establish real-world performance.
+The 20 original snippets use partial-file mode. All 13 labelled issues now match, including the two earlier misses. The separate [34-case set](../examples/extended_cases.json) uses name checks. It records 17 matches, two extra PL115 warnings for possible implicit returns in cases 11 and 12, and two misses in cases 33 and 34. The engine skips an alias call and does not infer that `x-x` will be zero for ordinary integers. Keep these misses visible.
+
+## Line-level benchmark
+
+The [52 synthetic edits](../examples/diffs.json) consist of 26 buggy changes paired with 26 clean ones. Each case includes both source versions. Use the 40 development edits for tuning. Reserve the other 12 for a separate comparison. This is a small, hand-written suite. It cannot establish general performance.
+
+```sh
+.venv/bin/python -m lens.benchmark
+.venv/bin/python -m lens.benchmark --split holdout
+```
+
+The static scorer matches the line and rule code. It reports false alarms, misses, affected clean edits and mean seconds per review, including the diff. On development edits it found 19/20 issues and missed an inclusive boundary. On the reserved split it found 4/6 and missed the aliased call and rectangle formula. Neither split produced an extra alert. See the 34-case set above for extra warnings.
+
+### Optional model runs
+
+The model benchmark scans independently, including lines that the workbench would compare locally. In the [delivery example](DEMO.md#compare-a-delivery-fee-at-the-cutoff), a suggestion that quotes line 3 and expects a zero fee at 499 gets a line match. Count that diagnosis and its proposed test as incorrect. The only changed result is at 500. The [regression test](../tests/test_boundaries.py) replays this failure with a simulated model response.
+
+If the models are installed locally, run each on the same split. The commands below are examples. No live model score is included.
+
+```sh
+.venv/bin/python -m lens.benchmark --ai --model qwen2.5-coder:7b --details
+.venv/bin/python -m lens.benchmark --ai --model qwen3.5:9b --details
+```
+
+Use `--split holdout` after tuning. Model output uses line matches only. Check every claim and test idea before counting a correct diagnosis. A wrong claim on a labelled line can inflate the line score. Incomplete cases stay in the denominator and cause a nonzero exit. Record the status, missed cases, rejected quotes and hardware alongside the timings. A missing model does not constitute an accuracy result.
+
+## Original v0.1.0 reference baseline
+
+20 synthetic cases. The supplied implementation found 11 of 13 intended issues with zero extra rule codes in that set. It missed `list()` as a default argument and a computed divisor of `1-1`. The benchmark deliberately retains these cases. A high score on hand-written examples cannot establish real-world performance.
 
 - Precision asks how many reported issues matched the labels. Calculate TP / (TP + FP).
 - Recall asks how many labeled issues were found. Calculate TP / (TP + FN).

@@ -40,8 +40,12 @@ class Queue:
         with self.transaction() as db:
             if not db.execute("INSERT OR IGNORE INTO deliveries VALUES (?)", (delivery,)).rowcount:
                 return False
+            # A new delivery revives a stale or failed commit, for example after reopening.
             return bool(db.execute(
-                "INSERT OR IGNORE INTO jobs(repo,pr,sha,due) VALUES(?,?,?,?)",
+                """INSERT INTO jobs(repo,pr,sha,due) VALUES(?,?,?,?)
+                ON CONFLICT(repo,pr,sha) DO UPDATE
+                SET state='pending', attempts=0, due=excluded.due, lease=NULL, reason=NULL
+                WHERE jobs.state IN ('stale','failed')""",
                 (repo.lower(), pr, sha, self.clock())).rowcount)
 
     def claim(self):

@@ -39,6 +39,8 @@ h1{letter-spacing:-1.5px;font-size:clamp(30px,3vw,40px);line-height:1.25}
 #numbers{color:#8393a7;overflow:hidden;text-align:right;padding:0 17px;width:60px;flex-shrink:0;user-select:none}
 #numbers span{display:block;height:1.85em}
 #numbers .hit{color:#ffad80;font-weight:700;border-left:2px solid #ff996a}
+#numbers .ai-hit{color:#dab1f3;font-weight:700;border-left:2px solid #c48ae6}
+#numbers .compared{color:#9bdcfa;font-weight:700;border-left:2px solid #89ceef}
 #source{width:100%;resize:none;background:transparent;color:inherit;outline:0;tab-size:4;padding-right:12px;caret-color:#ff936c}
 #source:focus{box-shadow:inset 1px 0 #465365}
 #source::selection{background:#7e4935}
@@ -58,10 +60,20 @@ h2{font-size:19px;letter-spacing:-.5px;gap:9px}
 .tag span.style{background:#ebefff;color:#4157a8}
 .tag span.ai{background:#f2eafa;color:#7b4298}
 .tag em{margin-left:auto;font-style:normal}
+.boundary{border:1px solid #c6dce9;padding:14px 16px;border-radius:10px;margin-bottom:12px;overflow-wrap:anywhere}
+.boundary .tag{flex-wrap:wrap;color:#245b78;gap:8px}
+.boundary .tag span{color:#245b78;background:#e9f4fb;font-family:var(--mono)}
+.boundary button{margin-left:auto;padding:5px 8px;font-size:12px}
+.boundary h3{font-size:16px;line-height:1.4;letter-spacing:-.3px;margin:10px 0}
+.boundary p{color:#556272;font-size:13px}
+.boundary table{width:100%;table-layout:fixed;border-collapse:collapse;margin-bottom:10px;font:13px/1.5 var(--mono)}
+.boundary th,.boundary td{text-align:right;padding:5px 7px;border-bottom:1px solid #e6edf1}
+.boundary th:first-child,.boundary td:first-child{text-align:left}
+.boundary .different{background:#e9f4fb;color:#194e6a;font-weight:bold}
 .empty{padding:22px;background:#f5f6f8;border-radius:10px;margin:10px 0}
 .good{color:#17684f;background:#edf9f3}
 .bad{color:#9c3820;background:#fff0ea}
-.action{border-top:1px solid var(--line);padding:17px 21px}
+.action{flex-wrap:wrap;border-top:1px solid var(--line);padding:17px 21px}
 .action label{cursor:pointer;gap:7px;font-size:14px}
 small{color:var(--muted)}
 input{margin:0;width:16px;height:16px;accent-color:#df4e20}
@@ -80,3 +92,23 @@ article p{margin:0 0 14px}
 .explanation>strong{font-size:12px;color:#723d95;font-weight:650}
 .explanation p{margin-top:4px;line-height:1.45}
 .explanation p strong{color:#374256;font-weight:650}
+dialog .bar{position:sticky;top:0;background:white}
+#guide p{border-top:1px solid var(--line);padding-top:14px}
+#guide b{color:var(--ink)}
+.card b{overflow-wrap:anywhere}
+@media(max-width:550px){.action{gap:10px}.action label{font-size:13px}.examples{flex-wrap:wrap}select{max-width:100%}}
+#ai{max-width:100%;padding:10px 8px}
+@media(max-width:1120px){.action{gap:9px}.run span{display:none}}
+.result-bar{height:auto;min-height:66px;flex-wrap:wrap;padding-block:10px;gap:8px}
+.result-bar [hidden]{display:none}
+#views{display:inline-flex;max-width:100%;gap:3px;background:#f2f4f6;border-radius:9px;padding:3px}
+#views button{padding:8px 10px;line-height:1.3;background:transparent;border:1px solid transparent;color:#536170}
+#views button[aria-pressed=true]{background:white;color:var(--ink);border-color:var(--line);box-shadow:0 1px 2px #18232d0a}
+#aiView[aria-pressed=true]{color:#723d95}
+#views button:hover{border-color:#afb7c1}
+#copyAI{color:#723d95}
+.coverage{overflow-wrap:anywhere}
+.coverage details{margin-top:6px}
+.coverage summary{cursor:pointer;font-weight:600}
+.coverage ul{margin:5px 0;padding-left:18px}
+@media(max-width:480px){#views button,#copy,#copyAI{font-size:12px;padding:7px}}

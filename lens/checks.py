@@ -1,0 +1,413 @@
+"""Bounded static checks. No imports from the submitted file and no evaluation."""
+import ast
+import builtins
+import inspect
+import math
+from collections import Counter
+from dataclasses import dataclass
+
+from .catalog import RULES
+
+
+@dataclass(frozen=True, order=True)
+class Finding:
+    line: int
+    code: str
+    severity: str
+    title: str
+    fix: str
+    end: int
+
+
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+SCOPES = (*FUNCTIONS, ast.Lambda, ast.ClassDef)
+SEQUENCES = (ast.Tuple, ast.List)
+DIVISION = (ast.Div, ast.FloorDiv, ast.Mod)
+EXITS = (ast.Return, ast.Raise, ast.Continue, ast.Break)
+BUILTINS = set(vars(builtins)) | {
+    "__file__", "__cached__", "__path__", "__class__", "__annotations__", "__builtins__",
+}
+TYPE_PARAMETERS = tuple(getattr(ast, t) for t in ("TypeVar", "TypeVarTuple", "ParamSpec") if hasattr(ast, t))
+
+
+def number(node, depth=0):
+    """Fold small numeric constants only. No powers, shifts, calls or sequence repetition."""
+    if depth > 8:
+        return None
+    if isinstance(node, ast.Constant):
+        value = node.value
+        if type(value) is int and value.bit_length() <= 64:
+            return value
+        if type(value) is float and math.isfinite(value):
+            return value
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        n = number(node.operand, depth + 1)
+        if n is not None:
+            return -n if isinstance(node.op, ast.USub) else n
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult)):
+        left, right = number(node.left, depth + 1), number(node.right, depth + 1)
+        if left is not None and right is not None:
+            if isinstance(node.op, ast.Add):
+                value = left + right
+            elif isinstance(node.op, ast.Sub):
+                value = left - right
+            else:
+                value = left * right
+            if type(value) is int and value.bit_length() <= 64:
+                return value
+            if type(value) is float and math.isfinite(value):
+                return value
+    return None
+
+
+def size(node):
+    if isinstance(node, SEQUENCES) and not any(isinstance(e, ast.Starred) for e in node.elts):
+        return len(node.elts)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+        return len(node.value)
+    return None
+
+
+def kind(node):
+    if isinstance(node, ast.Constant):
+        return type(node.value)
+    if isinstance(node, ast.JoinedStr):
+        return str
+    if isinstance(node, ast.List):
+        return list
+    if isinstance(node, ast.Tuple):
+        return tuple
+    if isinstance(node, ast.Dict):
+        return dict
+    if isinstance(node, ast.Set):
+        return set
+    n = number(node)
+    if n is not None:
+        return type(n)
+    return None
+
+
+def accepts_addition(left, right):
+    numeric = (int, float, bool, complex)
+    return (left in numeric and right in numeric) or (left == right and left in (str, bytes, list, tuple))
+
+
+def import_name(alias):
+    return alias.asname or alias.name.partition(".")[0]
+
+
+def bindings(node):
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+        yield node.id
+    elif isinstance(node, (ast.Import, ast.ImportFrom)):
+        for alias in node.names:
+            yield import_name(alias)
+    elif isinstance(node, (*FUNCTIONS, ast.ClassDef)):
+        yield node.name
+    elif isinstance(node, ast.arg):
+        yield node.arg
+    elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
+        yield node.name
+    elif isinstance(node, ast.MatchMapping) and node.rest:
+        yield node.rest
+    elif isinstance(node, TYPE_PARAMETERS):
+        yield node.name
+
+
+def signature(fn):
+    """Model a plain local definition with inert placeholders, including positional-only args."""
+    param = inspect.Parameter
+    args = fn.args
+    values = []
+    positional = args.posonlyargs + args.args
+    required = len(positional) - len(args.defaults)
+    for i, arg in enumerate(positional):
+        mode = param.POSITIONAL_ONLY if i < len(args.posonlyargs) else param.POSITIONAL_OR_KEYWORD
+        values.append(param(arg.arg, mode, default=param.empty if i < required else None))
+    if args.vararg:
+        values.append(param(args.vararg.arg, param.VAR_POSITIONAL))
+    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+        values.append(param(arg.arg, param.KEYWORD_ONLY, default=param.empty if default is None else None))
+    if args.kwarg:
+        values.append(param(args.kwarg.arg, param.VAR_KEYWORD))
+    return inspect.Signature(values)
+
+
+def stops(stmt):
+    if isinstance(stmt, EXITS):
+        return True
+    if isinstance(stmt, ast.If):
+        return bool(stmt.orelse and any(map(stops, stmt.body)) and any(map(stops, stmt.orelse)))
+    return False
+
+
+def has_value_return(fn):
+    todo = list(fn.body)
+    found = False
+    while todo:
+        part = todo.pop()
+        if isinstance(part, SCOPES):
+            continue
+        if isinstance(part, (ast.Yield, ast.YieldFrom)):
+            return False
+        if isinstance(part, ast.Return) and part.value is not None:
+            if not (isinstance(part.value, ast.Constant) and part.value.value is None):
+                found = True
+        todo.extend(ast.iter_child_nodes(part))
+    return found
+
+
+def assignment(stmt):
+    if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+        return stmt.targets[0].id, stmt.value
+    if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value:
+        return stmt.target.id, stmt.value
+    return None, None
+
+
+class Checks:
+    """Analyse one syntax tree. Resolve only short, local chains of evidence."""
+
+    def __init__(self, tree, *, check_names, package):
+        self.tree = tree
+        self.nodes = list(ast.walk(tree))
+        self.parents = {child: n for n in self.nodes for child in ast.iter_child_nodes(n)}
+        self.bound = Counter(name for n in self.nodes for name in bindings(n))
+        self.check_names = check_names and "*" not in self.bound
+        self.package = package
+        self.signatures = {}
+        self.issues = []
+        self.previous = {}
+        for fn in tree.body:
+            if isinstance(fn, FUNCTIONS) and not fn.decorator_list and self.bound[fn.name] == 1:
+                try:
+                    self.signatures[fn.name] = signature(fn)
+                except ValueError:
+                    # ast.parse accepts some invalid definitions, e.g. duplicate parameters.
+                    continue
+        for node in self.nodes:
+            for _, rows in ast.iter_fields(node):
+                if isinstance(rows, list) and rows and isinstance(rows[0], ast.stmt):
+                    for prev, curr in zip(rows, rows[1:]):
+                        self.previous[curr] = prev
+
+    def add(self, node, code, detail="", *, header=False):
+        rule = RULES[code]
+        title = rule.title + (" (" + detail + ")" if detail else "")
+        end = node.lineno if header else node.end_lineno or node.lineno
+        self.issues.append(Finding(node.lineno, code, rule.severity, title, rule.fix, end))
+
+    def builtin(self, node, names):
+        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id in names and not self.bound[node.func.id] and "*" not in self.bound)
+
+    def statement(self, node):
+        while node and not isinstance(node, (ast.stmt, ast.Lambda, ast.comprehension)):
+            node = self.parents.get(node)
+        return node
+
+    def prior(self, node):
+        # Stop at the previous statement. Do not propagate through calls or branches.
+        if isinstance(node, ast.Name):
+            name, rhs = assignment(self.previous.get(self.statement(node)))
+            if node.id == name and self.bound[name] == 1:
+                return rhs
+        return node
+
+    def length_arg(self, node):
+        if self.builtin(node, {"len"}) and len(node.args) == 1 and not node.keywords:
+            return node.args[0]
+        return None
+
+    def truth_implies_nonempty(self, test, seq, count, truth):
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return self.truth_implies_nonempty(test.operand, seq, count, not truth)
+        if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And if truth else ast.Or):
+            return any(self.truth_implies_nonempty(n, seq, count, truth) for n in test.values)
+        if isinstance(test, ast.Name) and test.id in (seq, count):
+            return truth
+        arg = self.length_arg(test)
+        if isinstance(arg, ast.Name) and arg.id == seq:
+            return truth
+        if isinstance(test, ast.Compare) and len(test.ops) == 1:
+            left, right, op = test.left, test.comparators[0], test.ops[0]
+            arg = self.length_arg(left)
+            direct = isinstance(arg, ast.Name) and arg.id == seq
+            alias = isinstance(left, ast.Name) and left.id == count
+            if direct or alias:
+                value = number(right)
+                if value == 0:
+                    return isinstance(op, (ast.NotEq, ast.Gt) if truth else (ast.Eq, ast.LtE))
+                if value == 1:
+                    return isinstance(op, (ast.GtE, ast.Eq) if truth else ast.Lt)
+            if isinstance(left, ast.Name) and left.id == seq and size(right) == 0:
+                return isinstance(op, ast.NotEq if truth else ast.Eq)
+        return False
+
+    def guarded(self, node, seq, count):
+        def proves(test, truth=True):
+            return self.truth_implies_nonempty(test, seq, count, truth)
+
+        child = node
+        while child in self.parents:
+            parent = self.parents[child]
+            if isinstance(parent, (ast.If, ast.IfExp, ast.While)):
+                body = parent.body if isinstance(parent.body, list) else [parent.body]
+                other = parent.orelse if isinstance(parent.orelse, list) else [parent.orelse]
+                if (child in body and proves(parent.test)) or (child in other and proves(parent.test, False)):
+                    return True
+            if isinstance(parent, ast.BoolOp):
+                for operand in parent.values:
+                    if operand is child:
+                        break
+                    if proves(operand, isinstance(parent.op, ast.And)):
+                        return True
+            if isinstance(child, ast.stmt):
+                prior = self.previous.get(child)
+                for _ in range(12):
+                    if prior is None:
+                        break
+                    if isinstance(prior, ast.Assert) and proves(prior.test):
+                        return True
+                    if isinstance(prior, ast.If) and not prior.orelse and any(map(stops, prior.body)):
+                        if proves(prior.test, False):
+                            return True
+                    name, rhs = assignment(prior)
+                    if name == seq:
+                        return (size(rhs) or 0) > 0
+                    if isinstance(prior, ast.Expr) and isinstance(prior.value, ast.Call):
+                        break
+                    prior = self.previous.get(prior)
+            if isinstance(parent, SCOPES):
+                break
+            child = parent
+        return False
+
+    def arithmetic(self, node):
+        left, right = self.prior(node.left), self.prior(node.right)
+        if isinstance(node.op, ast.Add):
+            a, b = kind(left), kind(right)
+            if a and b and not accepts_addition(a, b):
+                self.add(node, "PL107", f"{a.__name__} + {b.__name__}")
+        if not isinstance(node.op, DIVISION):
+            return
+        if isinstance(node.op, ast.Mod) and kind(left) in (str, bytes):
+            return  # Formatting uses the same token.
+        arg = self.length_arg(right)
+        if number(right) == 0 or size(arg) == 0:
+            self.add(node, "PL103")
+        elif isinstance(arg, ast.Name):
+            count = node.right.id if isinstance(node.right, ast.Name) else None
+            if not self.guarded(node, arg.id, count):
+                self.add(node, "PL105", "len(" + arg.id[:40] + ")")
+
+    def call(self, node):
+        if not isinstance(node.func, ast.Name):
+            return
+        if self.builtin(node, {"range"}) and len(node.args) == 3 and number(node.args[2]) == 0:
+            self.add(node.args[2], "PL111")
+        if self.builtin(node, {"int"}) and len(node.args) == 1 and not node.keywords:
+            arg = node.args[0]
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and len(arg.value) <= 200:
+                try:
+                    int(arg.value, 10)
+                except ValueError:
+                    self.add(arg, "PL117")
+        sig = self.signatures.get(node.func.id)
+        if sig and not any(isinstance(a, ast.Starred) for a in node.args) and all(k.arg for k in node.keywords):
+            try:
+                sig.bind(*([None] * len(node.args)), **{k.arg: None for k in node.keywords})
+            except TypeError as exc:
+                self.add(node, "PL112", f"{node.func.id[:40]} · {str(exc)[:120]}")
+
+    def names(self):
+        used = set()
+        known = BUILTINS | set(self.bound)
+        for node in self.nodes:
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                used.add(node.id)
+                if self.check_names and node.id not in known:
+                    self.add(node, "PL114", node.id[:40])
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                # Respect __all__ and simple string annotations conservatively.
+                used.update(node.value.replace(".", " ").split())
+        if self.package:
+            return
+        for node in self.tree.body:
+            if not isinstance(node, (ast.ImportFrom, ast.Import)) or getattr(node, "module", "") == "__future__":
+                continue
+            for alias in node.names:
+                name = import_name(alias)
+                if name not in used and name not in {"*", "_"} and alias.name != alias.asname:
+                    self.add(alias, "PL113", name[:40])
+
+    def check(self, node):
+        if isinstance(node, ast.stmt) and node in self.previous and stops(self.previous[node]):
+            self.add(node, "PL109", header=True)
+        if isinstance(node, (*FUNCTIONS, ast.Lambda)):
+            for value in node.args.defaults + node.args.kw_defaults:
+                if isinstance(value, (ast.Dict, ast.List, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)) or (
+                    self.builtin(value, {"list", "dict", "set", "bytearray"})
+                ):
+                    self.add(value, "PL101")
+            if isinstance(node, FUNCTIONS) and node.body and isinstance(node.body[-1], ast.If):
+                if not any(map(stops, node.body)) and has_value_return(node):
+                    self.add(node, "PL115", header=True)
+        elif isinstance(node, ast.ExceptHandler) and node.type is None:
+            self.add(node, "PL102", header=True)
+        elif isinstance(node, ast.BinOp):
+            self.arithmetic(node)
+        elif isinstance(node, ast.Compare):
+            operands = [node.left, *node.comparators]
+            for left, op, right in zip(operands, node.ops, operands[1:]):
+                if isinstance(op, (ast.Eq, ast.NotEq)) and any(
+                        isinstance(x, ast.Constant) and x.value is None for x in (left, right)):
+                    self.add(node, "PL104")
+                    break
+                if isinstance(op, (ast.Is, ast.IsNot)) and any(
+                        isinstance(x, ast.Constant) and type(x.value) in (str, bytes, int, float, complex)
+                        for x in (left, right)):
+                    self.add(node, "PL116")
+                    break
+        elif isinstance(node, ast.Subscript):
+            length = size(self.prior(node.value))
+            index = number(node.slice)
+            if length is not None and type(index) is int and not -length <= index < length:
+                self.add(node, "PL106", f"index {index}, length {length}")
+            if isinstance(node.slice, ast.Slice) and number(node.slice.step) == 0:
+                self.add(node.slice, "PL111")
+        elif isinstance(node, ast.Dict):
+            seen = set()
+            for key in node.keys:
+                value = key.value if isinstance(key, ast.Constant) else number(key)
+                if value is None and not isinstance(key, ast.Constant):
+                    continue
+                if value in seen:
+                    self.add(key, "PL108")
+                seen.add(value)
+        elif isinstance(node, (ast.If, ast.While, ast.IfExp, ast.Assert)):
+            test = node.test
+            if isinstance(test, ast.Tuple) and size(test):
+                self.add(test, "PL110")
+            elif isinstance(test, ast.BoolOp):
+                for value in test.values:
+                    if isinstance(value, ast.Constant) and bool(value.value) == isinstance(test.op, ast.Or):
+                        self.add(value, "PL110")
+                        break
+        elif isinstance(node, ast.Call):
+            self.call(node)
+        elif isinstance(node, ast.Assign):
+            length = size(node.value)
+            for target in node.targets:
+                if length is None or not isinstance(target, SEQUENCES):
+                    continue
+                starred = sum(isinstance(e, ast.Starred) for e in target.elts)
+                needed = len(target.elts) - starred
+                if length < needed or (not starred and length != needed):
+                    self.add(target, "PL118", f"{length} values for {needed} required targets")
+
+    def run(self):
+        self.names()
+        for node in self.nodes:
+            self.check(node)
+        return sorted(self.issues)

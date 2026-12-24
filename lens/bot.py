@@ -9,7 +9,8 @@ import httpx
 import jwt
 from dotenv import load_dotenv
 
-from .assistant import suggest
+from .ai_review import ai_review
+from .assistant import BUDGET_SECONDS, suggest
 from .changes import added_lines, review
 from .github import ApiError, GitHub, MARKER, Stale
 from .store import Queue
@@ -20,7 +21,9 @@ def plain(text):
     return re.sub(r"[^a-zA-Z0-9 .,/()_:+=?-]", "_", text)[:220]
 
 
-def summarize(api, number, sha, ai=False):
+def summarize(api, number, sha, ai=False, *, scan=False):
+    scan_notes = []
+    deadline = time.monotonic() + BUDGET_SECONDS
     files = api.files(number)
     checked = skipped = ignored = hidden = total = 0
     rows = []
@@ -40,7 +43,8 @@ def summarize(api, number, sha, ai=False):
             text = api.source(file["sha"])
             if changed and max(changed) > len(text.splitlines()):
                 raise ValueError("Invalid patch")
-            report = review(text, changed=changed)
+            report = review(text, changed=changed, check_names=True,
+                            package=name.rsplit("/", 1)[-1] == "__init__.py")
         except ValueError:
             skipped += 1
             continue
@@ -49,6 +53,15 @@ def summarize(api, number, sha, ai=False):
         total += len(report["findings"])
         for issue in report["findings"][:max(0, 12-len(rows))]:
             rows.append(f"- `{plain(name)}:{issue['line']}` **{issue['code']}** {issue['title']}. {issue['fix']}")
+        if scan and changed:
+            covered = {item["line"] for item in report["findings"]}
+            preview = ai_review(text, changed, deadline=deadline, rule_lines=covered)
+            scan_notes.append(f"`{plain(name)}` · {preview['status']} · {len(preview['findings'])} suggestions · "
+                              f"{preview['rejected']} rejected · {preview['skipped_rule_lines']} lines with "
+                              f"rule findings excluded · {preview['failed_blocks']} blocks missed")
+            for note in preview["findings"]:
+                scan_notes.append(f"- L{note['line']} {note['severity']} · `{plain(note['evidence'])}` "
+                                  f"· {plain(note['problem'])} Test idea · {plain(note['test'])}")
         if ai and tip is None and changed:
             item = suggest(text, report)
             if item["status"] == "ready":
@@ -70,13 +83,15 @@ def summarize(api, number, sha, ai=False):
         summary.append("\n".join(rows))
     if total > len(rows):
         summary.append(f"Showing {len(rows)} of {total} findings.")
+    if scan_notes:
+        summary.append("**Local AI suggestions · verify manually · preview only**\n\n" + "\n".join(scan_notes))
     if tip:
         summary.append(tip)
-    summary.append("Advisory only. Four syntax rules cannot verify correctness.")
+    summary.append("Advisory only. Static checks cannot verify correctness.")
     return "\n\n".join(summary)
 
 
-def run_job(queue, make_api, ai=False):
+def run_job(queue, make_api):
     job = queue.claim()
     if not job:
         return "idle"
@@ -86,7 +101,7 @@ def run_job(queue, make_api, ai=False):
             if api.repo != job["repo"]:
                 raise ApiError("Repository mismatch")
             sha = api.head(job["pr"], job["sha"])
-            body = summarize(api, job["pr"], sha, ai)
+            body = summarize(api, job["pr"], sha)
             api.publish(job["pr"], sha, body)
             state = "done"
     except Stale:
@@ -105,10 +120,14 @@ def main():
     parser = argparse.ArgumentParser(prog="python -m lens.bot")
     parser.add_argument("action", choices=["preview", "post", "worker", "status"])
     parser.add_argument("number", nargs="?", type=int)
-    parser.add_argument("--ai", action="store_true", help="Include one local model suggestion")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--scan", action="store_true", help="Preview extra local AI suggestions on edited lines")
+    modes.add_argument("--ai", action="store_true", help="Explain one finding in a read-only preview")
     parser.add_argument("--sha", help="Full commit to publish after preview")
     parser.add_argument("--publish", action="store_true", help="Allow this worker to comment")
     args = parser.parse_args()
+    if (args.ai or args.scan) and args.action != "preview":
+        parser.error("AI text is preview-only. Publish the deterministic rules without --ai or --scan.")
     if args.action == "status":
         print(Queue().counts())
         return
@@ -119,7 +138,7 @@ def main():
         queue = Queue()
         print("Worker active. Queued reviews can post GitHub comments. Ctrl+C stops it.")
         while True:
-            state = run_job(queue, lambda: GitHub.configured(write=True), args.ai)
+            state = run_job(queue, lambda: GitHub.configured(write=True))
             if state != "idle":
                 print(state, queue.counts(), flush=True)
             time.sleep(2)
@@ -128,12 +147,10 @@ def main():
     post = args.action == "post"
     if post and not re.fullmatch("[0-9a-f]{40}", args.sha or ""):
         parser.error("Preview first and pass its complete --sha value.")
-    if post and args.ai:
-        parser.error("AI is preview-only for manual posts. Publish the deterministic rules without --ai.")
     try:
         with closing(GitHub.configured(write=post)) as api:
             sha = api.head(args.number, args.sha)
-            body = summarize(api, args.number, sha, args.ai)
+            body = summarize(api, args.number, sha, args.ai, scan=args.scan)
             if post:
                 print(api.publish(args.number, sha, body))
             else:

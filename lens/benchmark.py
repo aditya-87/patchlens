@@ -1,0 +1,81 @@
+"""Score small labeled diffs. AI line matches require human review of each explanation."""
+import argparse
+from collections import Counter
+import json
+import os
+from pathlib import Path
+from statistics import mean
+from time import perf_counter
+
+from .ai_review import ai_review
+from .assistant import model_options
+from .changes import review
+
+
+def measure(cases, *, scan=False, details=False, transport=None):
+    counts = Counter(tp=0, fp=0, fn=0, clean_cases_with_alerts=0, rejected=0, incomplete=0)
+    missed = []
+    times = []
+    rows = []
+    for case in cases:
+        start = perf_counter()
+        report = review(case["source"], case["before"], check_names=True)
+        if scan:
+            result = ai_review(case["source"], report["changed"], transport)
+            counts["rejected"] += result["rejected"]
+            counts["incomplete"] += int(result["status"] != "ready")
+            findings = result["findings"]
+            expected = Counter(line for line, _ in case["expected"])
+            actual = Counter(item["line"] for item in findings)
+        else:
+            findings = report["findings"]
+            expected = Counter(tuple(pair) for pair in case["expected"])
+            actual = Counter((item["line"], item["code"]) for item in findings)
+        times.append(perf_counter() - start)
+        counts["tp"] += sum((expected & actual).values())
+        counts["fp"] += sum((actual - expected).values())
+        counts["fn"] += sum((expected - actual).values())
+        counts["clean_cases_with_alerts"] += int(not expected and bool(actual))
+        if expected != actual:
+            missed.append(case["id"])
+        if details:
+            row = {"id": case["id"], "expected": case["expected"], "findings": findings}
+            if scan:
+                row.update(status=result["status"], problems=result["problems"])
+            rows.append(row)
+
+    tp, fp, fn = counts["tp"], counts["fp"], counts["fn"]
+    output = {
+        "engine": model_options()["model"] if scan else "PatchLens rules",
+        "match": "line only, verify claims manually" if scan else "line and rule code",
+        "cases": len(cases), **counts, "mismatches": missed,
+        "precision": round(tp / (tp + fp), 4) if tp + fp else None,
+        "recall": round(tp / (tp + fn), 4) if tp + fn else None,
+        "mean_seconds_per_review": round(mean(times), 6) if times else None,
+    }
+    if details:
+        output["details"] = rows
+    return output
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--split", choices=["development", "holdout"], default="development")
+    parser.add_argument("--ai", action="store_true", help="Score AI discovery by line. Uses local Ollama.")
+    parser.add_argument("--model", help="Override PATCHLENS_MODEL for this run")
+    parser.add_argument("--details", action="store_true", help="Include each result for manual verification")
+    args = parser.parse_args()
+    if args.model:
+        if not args.ai:
+            parser.error("--model requires --ai")
+        os.environ["PATCHLENS_MODEL"] = args.model
+    cases = json.loads(Path("examples/diffs.json").read_text(encoding="utf-8"))
+    batch = [case for case in cases if case["split"] == args.split]
+    result = measure(batch, scan=args.ai, details=args.details)
+    print(json.dumps({"split": args.split, **result}, indent=2))
+    if result["incomplete"]:
+        raise SystemExit("Incomplete model benchmark. Check the model and inspect --details.")
+
+
+if __name__ == "__main__":
+    main()

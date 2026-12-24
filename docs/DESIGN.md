@@ -28,7 +28,7 @@ flowchart TD
 
 | Entry point | Input | Result |
 | --- | --- | --- |
-| [Browser](../lens/static/app.js) and [FastAPI](../lens/web.py) | The browser sends `source`, optional `before` and an `ai` flag to `POST /api/review`. | The UI shows findings and elapsed time. Comparison mode also shows how many warnings were hidden. Selecting a card highlights its line. Editing the source invalidates the previous result. |
+| [Browser](../lens/static/app.js) and [FastAPI](../lens/web.py) | The browser sends `source`, optional `before` and optional `check_names`, `ai` and `scan` flags to `POST /api/review`. | The UI shows findings and elapsed time. Comparison mode also shows how many warnings were hidden. Selecting a card highlights its line. Editing the source invalidates the previous result. |
 | [Manual PR review](../lens/bot.py) | A PR number identifies the current revision. A manual post also requires the full previewed commit SHA. | Preview prints a summary. An explicit post can create or edit the bot comment. Neither command needs a queue. |
 | [Webhook receiver](../lens/hooks.py) and [worker](../lens/bot.py) | A signed PR event identifies the repository, PR number and commit. | The receiver records eligible work in SQLite. A separately started worker with publishing enabled processes it. |
 
@@ -56,11 +56,19 @@ The expected finding lines are `[3]` and the hidden count is `1`. Reporting ever
 
 Two companion tests cover edits to a handler body (`test_exception_body_only`) and a comment inserted above an existing comparison (`test_shifted_line`). An unchanged line can move without becoming a new finding.
 
+## What the static checks can infer
+
+[Checks](../lens/checks.py) walks the syntax tree without importing the reviewed program. PL101 covers unshadowed collection constructors. PL103 folds a bounded subset of numeric literals with signs, addition, subtraction and multiplication. It avoids executing calls or expanding powers. PL105 recognizes several guards and simple length aliases. Mutation, aliasing and indirect control flow can hide problems or cause warnings.
+
+PL112 binds inert placeholders to plain top-level signatures. It skips decorators, indirect calls and argument expansion. PL113 considers top-level imports and exempts explicit re-exports and package initializers on file-based paths. PL114 looks for a missing name anywhere in the file. A binding in a different function can mask an error. Star imports disable this check. PL115 considers a final conditional that can fall through in a function returning a value. Intentional implicit returns can also trigger it.
+
+The 18 rules share a [message catalog](../lens/catalog.py) across the CLI, browser, GitHub and AI explanations. A rule has a code, severity, reason choices, fix and test idea. To add one, implement the check, register those fields and add both a triggering and a clean example.
+
 ## Background jobs
 
 The separate `POST /webhooks/github` receiver verifies the signature against the raw request body and checks the event, repository and PR state. It accepts `opened`, `reopened`, `synchronize` and `ready_for_review` events for open, non-draft PRs from the configured repository.
 
-A single worker and a [SQLite queue](../lens/store.py) let a review survive a restart without requiring a separate message broker. The queue uses two unique keys. A delivery ID catches an exact replay. The combination of repository, PR number and head SHA catches separate deliveries for the same revision. A new commit gets a new job.
+A single worker and a [SQLite queue](../lens/store.py) let a review survive a restart without requiring a separate message broker. The queue uses two unique keys. A delivery ID catches an exact replay. The combination of repository, PR number and head SHA catches separate deliveries for the same revision. A new commit gets a new job. A fresh delivery for a stale or failed revision resets its attempts. A replay, a running job or a completed revision stays unchanged.
 
 ```mermaid
 stateDiagram-v2
@@ -71,6 +79,8 @@ stateDiagram-v2
     running --> pending : Retry after a delay
     running --> running : Reclaim expired lease
     running --> failed : Permanent error or attempts exhausted
+    stale --> pending : Fresh delivery
+    failed --> pending : Fresh delivery
 ```
 
 A claim increments the attempt count and grants a ten-minute lease. The transaction ends before network calls begin. If a worker stops, another claim can recover the job after expiry. A previous lease holder cannot complete a reclaimed job.
@@ -93,17 +103,33 @@ If the search reaches three full pages without a match, publishing stops. If Git
 
 ## Local AI
 
-The [Ollama adapter](../lens/assistant.py) adds optional explanations after the rules have determined the findings and line numbers. The workbench can request notes for the first five findings. A PR summary can include one note. Manual posts use rules only.
+The [Ollama adapter](../lens/assistant.py) adds optional explanations after the rules have determined the findings and line numbers. The workbench can request notes for the first five findings. A read-only PR preview can include one explanation or a separate discovery scan. The worker and manual posts use rules only.
 
 Each explanation request includes a short excerpt of changed lines, capped at 160 characters per line. The adapter checks the response shape and line number. A well-formed explanation can still reverse the meaning of a comparison.
 
-PL101 and PL102 start with a short generated explanation. A failed validation narrows the retry to a set of reviewed reasons. PL103 and PL104 start with reviewed choices because an unconstrained reply could invent required behavior for a zero divisor or reverse the meaning of equality. PatchLens checks every selection against the allowed text and supplies all four test plans. If the model fails, the first reviewed reason is shown as rule-based. The original failure status remains available and the fallback does not increase the model success count. The [coverage tests](../tests/test_ai_coverage.py) exercise both paths.
+PL101 and PL102 start with a short generated explanation. A failed validation narrows the retry to a set of reviewed reasons. PL103 through PL118 start with reviewed choices because an unconstrained reply could invent required behavior for a zero divisor or reverse the meaning of equality. PatchLens checks every selection against the allowed text and supplies test plans for all 18 rules. If the model fails, the first reviewed reason is shown as rule-based. The original failure status remains available and the fallback does not increase the model success count. The [coverage tests](../tests/test_ai_coverage.py) exercise both paths.
+
+## Integer boundary comparisons
+
+When both versions are available, the [comparison helper](../lens/boundaries.py) looks for a change between `>` and `>=` or between `<` and `<=` in either direction. It compares the syntax trees of same-named, undecorated top-level functions with a single return statement and an optional docstring. The remaining structure must match. It handles a direct comparison or a conditional with two distinct, statically known integer results. Complex expressions and ambiguous pairs receive no comparison.
+
+For an ordinary integer parameter the helper computes three examples using only the comparison operator and known values. The middle row shows where behavior changes. A reviewer checks the requirement to decide whether that change is correct. Custom comparison methods and real caller inputs are outside this analysis.
+
+The workbench and file scanner expose these notes in `boundaries` separately from rule and model findings. By default those lines skip free-form suggestions. Use `--include-flagged` in the file scanner to evaluate the model independently. The GitHub path uses changed line numbers without a complete original file, so these notes stay local.
+
+## AI bug scan
+
+The preview scanner sends one changed top-level function or method per request, with module imports. Nested definitions travel with their parent. Other changed lines form a final block. The scanner excludes blank lines and standalone comments. By default the workbench, file scanner and PR preview also exclude lines with existing rule findings from the list of eligible targets. These lines can still appear as context. Blocks without targets need no model request. This trades the chance to find another problem on the same line for less duplicate feedback. The standalone file scanner supports `--include-flagged` for an independent check.
+
+The response schema lists each block's eligible line numbers. PatchLens checks those numbers again after decoding. It rejects incomplete or oversized batches, then checks the remaining items individually. One malformed item cannot hide an otherwise valid sibling. The scan reports counts of malformed suggestions, rule overlaps, ineligible locations, inadequate quotes and duplicate line and quote pairs. These checks cannot establish that a diagnosis or its test is correct.
+
+The scan limits each file to 12 blocks and each numbered block to 16,000 UTF-8 bytes. The default is an 8,192-token context and 800 predicted tokens. A 120-second budget governs starting requests and setting HTTP timeouts. The workbench reports incomplete or unavailable scans separately. A PR preview shares the time budget across files. No model output is executed.
 
 ## Limits
 
 | Boundary | Behaviour |
 | --- | --- |
-| Source file | Up to 48,000 UTF-8 bytes and 1,500 lines. The four syntax rules cannot establish runtime correctness. |
+| Source file | Up to 48,000 UTF-8 bytes and 1,500 lines. The static rules cannot establish runtime correctness. |
 | Pull request | One configured repository, no forks, at most 100 changed files. The first 10 eligible Python files consume the review budget, including skipped candidates. |
 | Summary | Show up to 12 findings and retain the total. Missing patches, invalid source or inconsistent addition counts lead to a partial review. |
 | Data | The queue stores delivery IDs, job identifiers, status and retry metadata. The reviewer handles source in memory. Keep the app key outside the repository. |
