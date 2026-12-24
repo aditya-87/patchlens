@@ -97,7 +97,7 @@ The [Ollama adapter](../lens/assistant.py) adds optional explanations after the 
 
 Each explanation request includes a short excerpt of changed lines, capped at 160 characters per line. The adapter checks the response shape and line number. A well-formed explanation can still reverse the meaning of a comparison.
 
-For PL104, the model selects a reviewed explanation about equality and identity. PatchLens checks the exact wording and supplies the test idea. If the selection fails, a rule-based explanation remains available. Other model-generated wording needs human review. The [PL104 tests](../tests/test_pl104_ai.py) cover incorrect line numbers, misleading explanations and fallback behaviour.
+PL101 and PL102 start with a short generated explanation. A failed validation narrows the retry to a set of reviewed reasons. PL103 and PL104 start with reviewed choices because an unconstrained reply could invent required behavior for a zero divisor or reverse the meaning of equality. PatchLens checks every selection against the allowed text and supplies all four test plans. If the model fails, the first reviewed reason is shown as rule-based. The original failure status remains available and the fallback does not increase the model success count. The [coverage tests](../tests/test_ai_coverage.py) exercise both paths.
 
 ## Limits
 

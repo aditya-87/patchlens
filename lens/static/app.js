@@ -120,11 +120,11 @@ function display(data) {
     box.replaceChildren(el('div',stats+' · '+data.elapsed_ms+' ms','meta'));
     const ai = data.ai;
     if (ai.items) {
-        const prefix = ai.items.some(note => note.observation_source === 'ai_selected')
-            ? 'Local AI contributed to ' : 'Local AI explained ';
-        let progress = prefix+ai.explained+' of '+count+' rule findings.';
-        if (count > ai.limit) progress += ' Only the first '+ai.limit+' are sent to Ollama.';
-        if (ai.status==='unavailable') progress += ' Open Ollama and check the model is installed.';
+        const selected = ai.items.filter(note => note.observation_source === 'ai_selected').length;
+        const fallback = ai.items.filter(note => note.rule_explanation).length;
+        let progress = 'Explanations · '+(ai.explained-selected)+' AI-written · '+selected+' AI-selected · '+fallback+' rule-based';
+        if (count > ai.limit) progress += ' · First '+ai.limit+' findings only';
+        if (ai.status==='unavailable') progress += ' · Open Ollama and check the model is installed.';
         box.append(el('div',progress,'coverage'));
     }
     if (!count) box.append(el('p','No findings from the four rules in this review.','empty good'));

@@ -223,7 +223,7 @@ ollama pull qwen2.5-coder:1.5b
 
 Select **Local AI** and run a review. The [adapter](lens/assistant.py) can attach notes to the first five workbench findings or supply one note in an AI-enabled PR preview. When there are changed lines and zero findings, it can suggest a general test.
 
-An early preview incorrectly claimed that `==` bypasses custom equality methods. [PR #15](https://github.com/aditya-87/patchlens/pull/15) restricted PL104 to reviewed sentences. If the model fails to select an approved sentence, PatchLens supplies a rule-based explanation. PL101, PL102 and PL104 also have rule-based test ideas. Check generated wording before acting on it.
+All four rules provide a test idea and an explanation if the model is unavailable or its answer fails validation. For PL101 and PL102, Ollama can write an explanation. If that fails, it gets one chance to select a reviewed reason. PL103 and PL104 use reviewed choices from the start to avoid inventing requirements or reversing the meaning of a comparison. The workbench distinguishes AI-written, AI-selected and rule-based reasons. Verify generated wording before acting on it.
 
 ## Environment variables
 
