@@ -1,239 +1,362 @@
 # PatchLens
 
-PatchLens reviews Python code locally without running it. Check a whole file or compare two versions to see findings only on lines you added or edited. Each finding points to a line and suggests a fix.
+**A Python code reviewer for pull requests.** PatchLens reads the entire file for context, highlights findings on edited lines and can keep a single review summary up to date on GitHub.
 
-For example, the **Updated invoice** demo adds `amount / 0` to a file that already contains `tax == None`. PatchLens reports the new division by zero and leaves the unchanged comparison out of the review.
+[Quick start](#getting-started) · [Two-minute demo](docs/DEMO.md) · [System design](docs/DESIGN.md) · [Measured results](docs/RESULTS.md)
 
-## Try it in the terminal
+## Table of contents
 
-Run these commands from the repository root with Python 3.12–3.14. The command-line reviewer uses only the Python standard library.
+| Use PatchLens | Understand the implementation | Verify the results |
+| --- | --- | --- |
+| [Overview](#overview) · [Getting started](#getting-started) | [Tech stack](#tech-stack) | [Testing and CI](#testing-and-ci) |
+| [Running locally](#running-locally) | [Architecture](#architecture) | [Results](#results) |
+| [Core features](#core-features) | [Data flow](#data-flow) | [Limitations](#limitations) |
+| [Review rules](#review-rules) | [Frontend](#frontend) | [Project structure](#project-structure) |
+| [Local AI](#local-ai) | [Backend](#backend) | [Development history](#development-history) |
+| [Environment variables](#environment-variables) | [API reference](#api-reference) | [Two-minute demo](docs/DEMO.md) |
+| [GitHub App](#github-app) | [Webhooks and job processing](#webhooks-and-job-processing) | [Benchmark method](docs/MEASUREMENT.md) |
+
+## Overview
+
+Imagine adding a unit price calculation to an invoice. The file already contains an equality check against `None`. Which line belongs in the review of this change?
+
+```diff
+ def total(price, tax):
+     if tax == None:
+         tax = 0
+     return price + tax
++
++
++def unit_price(amount):
++    return amount / 0
+```
+
+| Updated line | What PatchLens sees | Review result |
+| --- | --- | --- |
+| 2 | `tax == None` is unchanged. | PL104 stays hidden. |
+| 8 | `amount / 0` introduces a literal zero divisor. | PL103 appears on line 8. |
+
+The **Updated invoice** example in the browser reproduces this review. Four lines were added, including two blank lines. One finding is visible and one is hidden. Selecting the finding takes you to the division on line 8.
+
+## Getting started
+
+Use Python 3.12–3.14. The commands below assume macOS or Linux. If you already have a checkout, open its root directory and skip the clone step.
+
+```sh
+git clone https://github.com/aditya-87/patchlens.git
+cd patchlens
+```
+
+### Try the rules with just Python
 
 ```sh
 python3 -m lens.rules examples/cart.py
 python3 -m lens.rules examples/cart_fixed.py
 ```
 
-The [original cart](examples/cart.py) produces two findings. The [corrected cart](examples/cart_fixed.py) produces zero.
+The [original cart](examples/cart.py) produces two findings. A default list on line 1 can leak items between calls, and a bare exception handler on line 9 can swallow unexpected exceptions. The [corrected cart](examples/cart_fixed.py) produces zero findings.
 
-| Line | Finding | Why it matters |
-| --- | --- | --- |
-| 1 | PL101 · Shared mutable default | Calls that omit `cart` can share the same list, so a new cart can inherit earlier items. |
-| 9 | PL102 · Bare exception handler | A bare `except:` can hide unrelated errors. Catching `ValueError` still handles invalid numeric text. |
-
-## Run the web workbench
-
-From the repository root on macOS or Linux, create a virtual environment, install the dependencies and start the FastAPI server.
+### Install the workbench and tests
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m unittest discover -v
+```
+
+Once installed, the workbench, tests and offline simulation run without GitHub credentials, a model or an `.env` file.
+
+## Running locally
+
+### Python
+
+```sh
 .venv/bin/python -m uvicorn lens.web:app --host 127.0.0.1 --port 8000
 ```
 
-Open [PatchLens in your browser](http://127.0.0.1:8000).
+Open [the workbench](http://127.0.0.1:8000) and select **Updated invoice**. Click the PL103 card, change `return amount / 0` to `return amount / 2` for this demonstration and choose **Run review**. The visible count drops to zero. The older comparison stays hidden. In a real invoice, the divisor should come from the intended quantity.
 
-1. Select **Shopping cart** and click a finding to jump to its line.
-2. Select **Corrected cart** to check the fixes.
-3. Select **Updated invoice** and switch between **Original** and **Updated**. Expect one finding and one hidden issue.
-4. Choose **Copy report** to copy the review as Markdown.
+Use **Control+C** to stop the server. The [health endpoint](http://127.0.0.1:8000/health) returns `{"status":"ok"}` while it is running.
 
-To review your own change, choose **Blank file**, enable **Compare versions**, paste the full file into each corresponding tab and click **Run review**. Press **Control+C** in the terminal to stop the server.
+### Docker
 
-## How reviews work
+Stop any process already using port 8000. From the repository root with Docker running, build and start the workbench.
 
-The [rule engine](lens/rules.py) parses Python into an abstract syntax tree (AST), so a string like `"10 / 0"` does not trigger a division warning. The [comparison logic](lens/changes.py) checks the full updated file, then keeps findings whose line ranges overlap added or replaced lines. This also catches edits inside multiline expressions.
+```sh
+docker build -t patchlens:local .
+docker run --rm -p 127.0.0.1:8000:8000 patchlens:local
+```
 
-| Rule | Pattern | Suggested change |
+The [Dockerfile](Dockerfile) runs Uvicorn as a non-root user and checks `/health`. The [build context](.dockerignore) excludes private keys, environment files and Python caches. The image starts only the workbench. Use the native Python setup to connect to Ollama running on the host. See the [container guide](docs/CONTAINER.md).
+
+## Core features
+
+| Workflow | What you can do |
+| --- | --- |
+| Single file | Run four Python syntax checks from the command line or browser. |
+| Compare versions | Paste an original and an updated file to isolate warnings that touch edits. |
+| Inspect a finding | Jump to its line, read a suggested fix and copy the review as Markdown. |
+| Explore a test idea | Enable optional local explanations after the rules finish. |
+| Review a pull request | Inspect a read-only preview, then explicitly publish a summary for the reviewed commit. |
+| Process events | Queue signed pull request events and retry temporary failures in a separate worker. |
+
+## Review rules
+
+| Code | Severity | Example | Why it matters | Suggested change |
+| --- | --- | --- | --- | --- |
+| PL101 | Warning | `def add(item, cart=[]):` | A mutable default may retain changes between calls. | Default to `None` and create a fresh collection inside the function. |
+| PL102 | Warning | `except:` | A bare handler can also catch a keyboard interrupt. | Catch the specific exception you expect. |
+| PL103 | Error | `amount / 0` | Division, floor division or remainder by a literal numeric zero can fail. | Check the divisor and define how to handle zero. |
+| PL104 | Style | `member == None` | An object can customize equality. | Use `is None` or `is not None` for identity. |
+
+The [rule engine](lens/rules.py) walks Python’s abstract syntax tree (AST). A comment containing `except:` has no exception handler node, so it produces no warning. PL102 covers the handler header only. Editing a log statement inside the handler leaves an unchanged header hidden.
+
+## Tech stack
+
+| Layer | Technology | Responsibility |
 | --- | --- | --- |
-| PL101 | A list, dictionary or set literal as a function default | Use `None` and create a fresh collection when the argument is omitted. |
-| PL102 | A bare `except:` | Catch the specific exception you expect. |
-| PL103 | A literal zero divisor with `/`, `//` or `%` | Check the divisor and decide how to handle zero. |
-| PL104 | `== None` or `!= None` | Use `is None` or `is not None`. |
+| Frontend | HTML, CSS, vanilla JavaScript | Editor, version tabs, finding cards and Markdown export |
+| Web API | FastAPI, Pydantic, Uvicorn | Serve the editor, validate requests and return JSON |
+| Analysis | Python `ast`, `difflib` | Parse Python and match findings to changed lines |
+| GitHub | GitHub App, REST API, HTTPX, PyJWT | Authenticate the installation, read patches and maintain a summary |
+| Background work | SQLite, Python `sqlite3` | Record deliveries, claim jobs and schedule retries |
+| Optional inference | Ollama, `qwen2.5-coder:1.5b` | Suggest explanations and test ideas locally |
+| Verification | `unittest`, GitHub Actions, Docker | Run automated checks and verify container startup |
 
-PatchLens accepts UTF-8 Python files up to 48,000 bytes and 1,500 lines each. A clean report means none of these four rules matched within the review scope.
+## Architecture
 
-## Optional local AI
+The browser and GitHub integrations share one review engine. The webhook receiver runs separately so it can acknowledge a delivery before the worker fetches files or posts feedback.
 
-Start [Ollama](https://ollama.com/download/mac) locally and download the model once.
+```mermaid
+flowchart TD
+    UI["Browser workbench"] --> API["FastAPI review endpoint"]
+    API --> DIFF["Compare two versions"]
+    EVENT["GitHub pull request event"] --> HOOK["Verify signature and eligibility"]
+    HOOK --> DB[("SQLite queue")]
+    DB --> WORK["Review worker"]
+    CLI["Manual preview or post"] --> GH["GitHub client"]
+    WORK --> GH
+    GH --> PR["Read patch and file contents"]
+    PR --> CORE["Parse Python and filter findings"]
+    DIFF --> CORE
+    CORE -.-> AI["Optional local Ollama"]
+    AI -.-> OUT["Assemble review"]
+    CORE --> OUT
+    OUT --> CARDS["Browser results"]
+    OUT --> TERM["Terminal preview"]
+    OUT --> BOT["GitHub summary"]
+```
+
+The browser path handles source in memory. The queue stores identifiers, job state and retry information. Manual reviews bypass the queue. The [design notes](docs/DESIGN.md) cover failure handling and the remaining risks of concurrent publishing.
+
+## Data flow
+
+1. **Identify the edit.** In the workbench, `SequenceMatcher` maps inserted and replaced lines to their positions in the updated file. On GitHub, PatchLens reads the added lines from each patch and fetches the file at its blob SHA.
+2. **Parse the complete file.** A patch can start inside an indented block or a multiline expression. Parsing the full updated source preserves that context without executing the submitted code.
+3. **Filter the findings.** Each rule reports a line span. PatchLens selects the first changed line in that span. A finding with no overlap increments the hidden count.
+4. **Add optional context.** If enabled, the local model receives a limited excerpt of changed lines. The rules determine the finding codes, locations and counts.
+5. **Return the review.** The workbench renders a JSON report. A GitHub preview prints Markdown and the current commit SHA. Publishing checks the commit again before writing.
+
+## Frontend
+
+The [editor](lens/static/index.html) runs in the browser with [CSS](lens/static/style.css) and [JavaScript](lens/static/app.js). FastAPI serves all three files. There is no separate frontend build.
+
+- Select **Shopping cart**, **Corrected cart**, **Updated invoice** or **Blank file**.
+- Use **Compare versions** to switch between **Original** and **Updated**. Select a finding to highlight its line in the updated source.
+- Press **Command+Enter** on macOS or **Ctrl+Enter** on Linux to rerun the review. Editing the source clears stale results and cancels an outstanding request.
+- Open **Rule guide** to inspect the checks or **Copy report** to copy Markdown.
+
+## Backend
+
+The [workbench API](lens/web.py) validates the request and passes the source to [the change filter](lens/changes.py). The filter calls the same rules as the file command. The API adds optional notes and reports elapsed time for the review handler, including any requested inference.
+
+The [GitHub client](lens/github.py) exchanges an app-signed JWT for an installation token scoped to the configured repository. The [bot](lens/bot.py) assembles a summary with commit, coverage, skipped files and findings. It checks both the bot identity and the `<!-- patchlens:summary:v1 -->` marker to find a previous comment.
+
+## API reference
+
+| Service | Method | Route | Result |
+| --- | --- | --- | --- |
+| Workbench · 8000 | GET | `/` | HTML editor |
+| Workbench · 8000 | GET | `/health` | `{"status":"ok"}` |
+| Workbench · 8000 | POST | `/api/review` | Changed lines, findings, hidden count, AI status and elapsed time |
+| Receiver · 8010 | POST | `/webhooks/github` | HTTP 202 with `queued`, `duplicate`, `ignored` or `pong` for a valid delivery |
+
+### Compare two versions
+
+With the workbench running, use a second terminal. The JSON field `source` holds the updated file. Omit `before` to check every line. The optional Boolean `ai` defaults to `false`.
+
+```sh
+curl -sS http://127.0.0.1:8000/api/review \
+  -H 'Content-Type: application/json' \
+  -d '{"before":"x = a == None","source":"x = a == None\n\ny = 1 / 0","ai":false}'
+```
+
+The inserted blank line counts as line 2. The response below omits the variable `elapsed_ms` field.
+
+```json
+{
+  "changed": [2, 3],
+  "findings": [
+    {
+      "line": 3,
+      "code": "PL103",
+      "severity": "error",
+      "title": "Literal zero divisor",
+      "fix": "Check the denominator and define what should happen when it is zero.",
+      "end": 3
+    }
+  ],
+  "filtered": 1,
+  "ai": {"status": "off"}
+}
+```
+
+The workbench rejects cross-site POST requests (403), missing or invalid lengths and bodies over 600,000 bytes (413), non-JSON submissions (415) and invalid inputs or Python syntax (422). The receiver rejects malformed events (400), invalid signatures (401) and payloads over 1,000,000 bytes (413).
+
+## Local AI
+
+Start Ollama on the same machine as the native workbench and download the model once.
 
 ```sh
 ollama pull qwen2.5-coder:1.5b
 ```
 
-Enable **Local AI** in the workbench and click **Run review**. The [AI adapter](lens/assistant.py) asks Ollama to explain up to five findings using nearby changed lines. The rule engine determines the count and line numbers. If Ollama is offline or a response fails validation, the rule findings remain available.
+Select **Local AI** and run a review. The [adapter](lens/assistant.py) can attach notes to the first five workbench findings or supply one note in an AI-enabled PR preview. When there are changed lines and zero findings, it can suggest a general test.
 
-PL101 and PL102 include rule-based test ideas when Local AI is enabled. Check model-generated advice before applying it.
+An early preview incorrectly claimed that `==` bypasses custom equality methods. [PR #15](https://github.com/aditya-87/patchlens/pull/15) restricted PL104 to reviewed sentences. If the model fails to select an approved sentence, PatchLens supplies a rule-based explanation. PL101, PL102 and PL104 also have rule-based test ideas. Check generated wording before acting on it.
 
-## Test the project
+## Environment variables
 
-After installing the web dependencies, run the suite from the repository root.
+Only the GitHub paths need configuration. For a fresh setup, copy [`.env.example`](.env.example) to a private `.env` in the repository root. Keep existing settings if the file is already present.
+
+| Variable | Needed by | Value |
+| --- | --- | --- |
+| `PATCHLENS_REPO` | GitHub client and receiver | One repository in `owner/name` format |
+| `GITHUB_APP_ID` | GitHub client | Numeric app ID |
+| `GITHUB_KEY_PATH` | GitHub client | Path to the app’s private `.pem` file outside the checkout |
+| `WEBHOOK_SECRET` | Receiver only | A random shared secret of at least 24 characters |
+
+Keep credentials, local databases and raw payloads out of commits. The [GitHub setup guide](docs/GITHUB.md) covers installation, permissions and troubleshooting.
+
+## GitHub App
+
+Install the app on one practice repository. Preview needs read access to contents and pull requests. Publishing needs write access to pull requests. Manual operation works with webhooks disabled.
+
+Replace `7` with an open, non-draft pull request number in the configured repository.
+
+```sh
+.venv/bin/python -m lens.bot preview 7
+```
+
+Inspect the repository, commit, changed files and findings. Append `--ai` to try an optional read-only explanation. For a real comment, use the full 40-character SHA from a rules-only preview in `.venv/bin/python -m lens.bot post 7 --sha SHA_FROM_PREVIEW`. A new commit requires a fresh preview.
+
+| What the publisher finds | Action | Output |
+| --- | --- | --- |
+| No matching summary after a complete search | Create one comment | `created` |
+| An identical summary | Skip the write | `unchanged` |
+| A summary with different content | Edit the original comment | `updated` |
+
+## Webhooks and job processing
+
+The [receiver](lens/hooks.py) checks `X-Hub-Signature-256` against the HMAC-SHA256 signature of the raw body. It reads `X-GitHub-Event` and uses `X-GitHub-Delivery` to identify replays. It accepts `opened`, `reopened`, `synchronize` and `ready_for_review` events for open, non-draft pull requests originating in the configured repository.
+
+```mermaid
+sequenceDiagram
+    participant G as GitHub
+    participant H as Receiver
+    participant Q as SQLite
+    participant W as Worker
+    G->>H: Signed pull request event
+    H->>Q: Record delivery and revision
+    Q-->>H: Queued or duplicate
+    H-->>G: HTTP 202
+    W->>Q: Claim pending job
+    W->>G: Check head and read patch
+    W->>W: Review changed lines
+    W->>G: Find summary and recheck head
+    alt Newer commit or ineligible PR
+        W->>Q: Mark stale
+    else Current revision
+        W->>G: Write only if content changed
+        W->>Q: Mark done
+    end
+```
+
+Two separate deliveries can refer to the same commit. The [queue](lens/store.py) also enforces a unique combination of repository, PR number and SHA so those deliveries produce one job. The receiver and worker share `local/jobs.sqlite3`.
+
+A claim changes `pending` to `running` and grants a ten-minute lease. A transient failure can return a job to `pending` for up to three attempts in total. Completed jobs end in `done`, `stale` or `failed`. Run `.venv/bin/python -m lens.bot status` to inspect counts.
+
+The [event setup guide](docs/GITHUB.md#optional-event-processing) explains how to run the separate receiver and publishing worker. Keep the editor local. Only the receiver needs an HTTPS route for incoming GitHub events.
+
+## Testing and CI
+
+Run these checks from the repository root with dependencies installed.
 
 ```sh
 .venv/bin/python -m unittest discover -v
-```
-
-The [tests](tests/) cover rule detection, changed-line filtering, AI response handling and the web API. They simulate model responses so the suite can run without Ollama. [GitHub Actions](.github/workflows/checks.yml) runs the suite on Python 3.12 and 3.14 for pushes and pull requests.
-
-## Persistent Review Queue
-
-PatchLens uses a SQLite-backed job queue to store review requests and manage their processing reliably.
-
-### Reliability features
-
-- Persistent job storage across application restarts.
-- Duplicate event detection.
-- Concurrent job claiming using database transactions.
-- Automatic recovery of expired job claims.
-- Retry scheduling with exponential backoff.
-- A maximum of three processing attempts per job.
-
-### Duplicate prevention
-
-The queue uses two unique identifiers to prevent redundant work.
-
-- **Delivery ID** prevents the same incoming event from being processed repeatedly.
-- **Repository, pull request number and commit SHA** prevent multiple events from creating duplicate review jobs for the same code revision.
-
-A new commit on an existing pull request can still trigger a new review.
-
-## GitHub Webhook Processing
-
-PatchLens includes a dedicated webhook receiver that validates incoming GitHub events before scheduling code reviews.
-
-### Event validation
-
-- HMAC-SHA256 signature verification.
-- Request payload size limits.
-- Pull request payload validation.
-- Duplicate delivery detection.
-- Repository-level event filtering.
-- Separation of webhook and workbench endpoints.
-
-### Supported pull request events
-
-| Event | Behaviour |
-|-------|-----------|
-| Opened | Queue an eligible review |
-| Reopened | Queue an eligible review |
-| New commits pushed | Queue the updated revision |
-| Ready for review | Queue an eligible review |
-| Draft pull request | Ignore |
-| Forked pull request | Ignore |
-| Duplicate delivery | Skip duplicate processing |
-
-Eligible events are submitted to the persistent SQLite review queue for background processing.
-
-Webhook behaviour is currently tested using simulated GitHub deliveries. Live webhook deployment remains pending.
-
-## GitHub App Integration
-
-PatchLens implements a GitHub REST API client for retrieving pull request changes and managing automated review summaries.
-
-### Authentication and permissions
-
-- JWT-based GitHub App authentication.
-- Repository-scoped installation access tokens.
-- Read-only preview mode.
-- Separate permissions for review publication.
-- Environment-based configuration.
-
-### Pull request operations
-
-- Retrieve pull request metadata and changed files.
-- Fetch source code for static analysis.
-- Verify the latest commit before publishing a review.
-- Create and update bot-generated review summaries.
-- Skip unchanged review comments.
-- Preserve comments belonging to other users.
-
-### API failure handling
-
-| Scenario | Behaviour |
-|----------|-----------|
-| HTTP 429 | Respect rate limit retry delays |
-| HTTP 503 | Identify temporary service failures |
-| Permission denied | Report non-retryable access errors |
-| Outdated commit | Prevent stale review publication |
-
-The GitHub client is currently tested using simulated API responses. Live installation and end-to-end validation remain pending.
-
-## Background Review Worker
-
-The background worker connects webhook processing, persistent
-job storage, GitHub API communication and static code analysis
-into a unified review pipeline.
-
-### System Architecture
-
-```mermaid
-flowchart TD
-    A[GitHub Pull Request] --> B[Webhook Receiver]
-    B --> C[Signature Validation]
-    C --> D[SQLite Job Queue]
-    D --> E[Background Worker]
-    E --> F[GitHub API Client]
-    F --> G[Changed-line Analysis]
-    G --> H[Generate Review Summary]
-    H --> I[Publish Review Comment]
-    I --> J{Successful?}
-    J -->|Yes| K[Mark Job Completed]
-    J -->|Temporary Failure| L[Schedule Retry]
-    L --> D
-```
-
-### Reliability Features
-
-- Persistent review job processing.
-- Duplicate webhook detection.
-- Retry scheduling with exponential backoff.
-- Recovery from lost API responses.
-- Duplicate comment prevention during retries.
-- Stale commit detection.
-- Partial review reporting for incomplete patches.
-- Changed-line filtering to reduce unrelated findings.
-
-## Failure Recovery Demonstration
-
-An offline integration simulation reproduces a scenario
-where the GitHub API saves a review comment but the worker
-loses the response before receiving confirmation.
-
-Run the simulation from the repository root after installing
-the project dependencies.
-
-```bash
 .venv/bin/python -m tests.test_pipeline
+.venv/bin/python -m lens.evaluate
 ```
 
-### Observed Simulation Results
+| Check | What it verifies |
+| --- | --- |
+| [Automated suite](tests/) | Rules, change filtering, web API, model response handling, GitHub client, queue and retries |
+| [Regression cases](tests/test_regression.py) | Changes inside an exception handler, shifted lines and findings separated by blank lines |
+| [Offline simulation](tests/test_pipeline.py) | Duplicate deliveries and a lost API reply using a simulated GitHub service |
+| [Evaluator](lens/evaluate.py) | Rule counts on labelled inputs and local review timings |
+| [GitHub Actions](.github/workflows/checks.yml) | Unit tests on Python 3.12 and 3.14 for pushes and pull requests |
+| [Container smoke test](.github/workflows/container.yml) | Image build, startup and health check on relevant pushes to `main` or a manual run |
 
-```text
-Deliveries: ['queued', 'duplicate']
-Worker: ['retry', 'done']
-Job states: {'done': 1}
-Comment writes: 1
-```
+## Results
 
-| Metric | Result |
-|--------|--------|
-| Webhook deliveries | 2 |
-| Unique review jobs | 1 |
-| Worker attempts | 2 |
-| Completed jobs | 1 |
-| Comment writes | 1 |
-| Duplicate comments | 0 |
+**78 tests passed locally** after the three change-filter regression tests were added. The earlier [benchmark record](docs/RESULTS.md) identifies the 75-test snapshot used at measurement time.
 
-The worker recovered from the simulated network failure
-by checking for an existing bot-generated comment before
-attempting another write.
+### Live GitHub review
 
-This demonstration uses simulated GitHub API responses.
-Live GitHub integration remains to be validated.
+On [PR #13](https://github.com/aditya-87/patchlens/pull/13), the app published a manually triggered review of `examples/discount.py`. Both commits shared one visible bot comment.
 
-## Roadmap
+| Commit | Line 5 | Findings | First publish | Repeat |
+| --- | --- | ---: | --- | --- |
+| `42516e8e1df0` | `member == None` | 1 · PL104 | `created` | `unchanged` |
+| `bef2d4b4d436` | `member is None` | 0 | `updated` | `unchanged` |
 
-- Configure a live GitHub App installation.
-- Validate review publication on a real pull request.
-- Measure review accuracy and processing latency.
-- Containerize the application using Docker.
-- Expand regression testing and architecture documentation.
+The offline simulation separately recorded one queued delivery, one duplicate and a retry after a lost reply. The simulated GitHub service received one comment write. Live webhook delivery remains unverified.
+
+### Detection and latency
+
+Across [20 synthetic examples](examples/review_cases.json), PatchLens matched 11 of 13 expected rule occurrences and reported no extra codes. That gives **100.0% precision and 84.6% recall** on this set. The two misses were `list()` as a default argument and `10 / (1-1)` as a computed zero divisor.
+
+On an Apple M4 running Python 3.13.15, three runs of 500 sequential 121-line reviews produced median times of **0.344–0.351 ms** and p95 times of **0.359–0.367 ms**. These timings cover the in-process diff and rules only. They exclude HTTP, GitHub, queue delays and model inference. See the [measurement method](docs/MEASUREMENT.md) for reproduction steps.
+
+## Limitations
+
+- **Coverage.** Four syntax rules can miss bugs and flag harmless code. A clean report leaves runtime behavior unverified. The benchmark scores rule counts per example and cannot establish line accuracy or model quality.
+- **Input.** Each file must be UTF-8 Python within 48,000 bytes and 1,500 lines. A PR may contain up to 100 changed files. The first ten non-removed Python candidates consume the review budget, including skipped files.
+- **Partial reviews.** Missing or incomplete patches, invalid syntax and oversized files can cause skips. The summary shows at most 12 finding details and retains the total count.
+- **Publication.** The search stops after 300 comments if it cannot establish whether a summary exists. Concurrent publishers or a new commit during a write can still produce duplicate or outdated feedback. Use a single publisher per PR.
+- **Scope.** PatchLens targets one repository and controlled local use. It leaves edits, tests of the reviewed program and merge decisions to the developer.
+
+## Project structure
+
+| Path | Contents |
+| --- | --- |
+| [`lens/rules.py`](lens/rules.py) · [`lens/changes.py`](lens/changes.py) | AST rules and changed-line filtering |
+| [`lens/web.py`](lens/web.py) · [`lens/static/`](lens/static/) | Local API and browser interface |
+| [`lens/assistant.py`](lens/assistant.py) | Ollama requests, output validation and fallback explanations |
+| [`lens/github.py`](lens/github.py) · [`lens/bot.py`](lens/bot.py) | Installation authentication, PR reviews and comment updates |
+| [`lens/hooks.py`](lens/hooks.py) · [`lens/store.py`](lens/store.py) | Signed event receiver and persistent queue |
+| [`lens/evaluate.py`](lens/evaluate.py) · [`examples/`](examples/) | Evaluation code, sample programs and labelled fixtures |
+| [`tests/`](tests/) · [`.github/workflows/`](.github/workflows/) | Local checks and automation |
+| [`docs/`](docs/) · [`requirements.txt`](requirements.txt) · [`Dockerfile`](Dockerfile) | Guides, dependencies and container build |
+
+## Development history
+
+| Milestone | Evidence |
+| --- | --- |
+| Verified a review before and after a fix | [PR #13](https://github.com/aditya-87/patchlens/pull/13) |
+| Constrained PL104 explanations after a misleading model response | [PR #15](https://github.com/aditya-87/patchlens/pull/15) |
+| Recorded baseline precision, recall and local latency | [Benchmark results](docs/RESULTS.md) |
+| Built and checked the containerized workbench | [PR #19](https://github.com/aditya-87/patchlens/pull/19) |
+| Added regression cases for changed-line filtering | [Regression tests](tests/test_regression.py) and [design notes](docs/DESIGN.md) |
+
+PatchLens was developed with AI assistance. The [demo](docs/DEMO.md) shows how to reproduce the main review and inspect the evidence behind the results.
