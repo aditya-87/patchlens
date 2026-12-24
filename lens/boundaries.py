@@ -16,6 +16,7 @@ def _integer(node):
     value = number(node)
     if type(value) is int and abs(value) <= LIMIT:
         return value
+    return None
 
 
 def _comparisons(source):
@@ -55,7 +56,7 @@ def _comparisons(source):
         # Normalize just this operator on our private parse tree for structural matching.
         # A change to the signature, docstring, direction or either result stays unmatched.
         test.ops = [ast.Gt() if symbol.startswith(">") else ast.Lt()]
-        yield ast.dump(fn), (stmt.lineno, param.id, cutoff, symbol, outcomes)
+        yield ast.dump(fn), (stmt.lineno, param.id, cutoff, symbol, outcomes), fn
 
 
 def boundary_changes(before, source, changed):
@@ -64,8 +65,8 @@ def boundary_changes(before, source, changed):
         return []
     notes = []
     try:
-        original = dict(_comparisons(before))
-        for key, (line, name, cutoff, symbol, outcomes) in _comparisons(source):
+        original = {key: data for key, data, _ in _comparisons(before)}
+        for key, (line, name, cutoff, symbol, outcomes), _ in _comparisons(source):
             if line not in changed or key not in original:
                 continue
             _, _, _, previous, prior = original[key]
@@ -79,3 +80,41 @@ def boundary_changes(before, source, changed):
         # A pasted original can be incomplete. Keep the ordinary updated-file review.
         return []
     return notes
+
+
+def integer_probes(source):
+    """Show actual integer examples when there is no original to compare.
+
+    Only cover an entire function if the signature has no other logic to
+    review. This also keeps a model from moving a claim onto the docstring.
+    """
+    notes = []
+    if "<" not in source and ">" not in source:
+        return notes
+    try:
+        for _, (line, name, cutoff, op, values), fn in _comparisons(source):
+            args = fn.args
+            params = args.posonlyargs + args.args + args.kwonlyargs
+            if (len(params) != 1 or args.vararg or args.kwarg or args.defaults
+                    or any(args.kw_defaults) or getattr(fn, "type_params", [])):
+                continue
+            annotations = (params[0].annotation, fn.returns)
+            if any(a is not None and not isinstance(a, ast.Name) for a in annotations):
+                continue
+            if params[0].annotation and params[0].annotation.id != "int":
+                continue
+            rows = [{"input": cutoff + offset, "updated": value}
+                    for offset, value in enumerate(values, start=-1)]
+            notes.append({"start": fn.lineno, "line": line, "name": name, "to_op": op,
+                          "rows": rows})
+    except (SyntaxError, ValueError, RecursionError, OverflowError):
+        return []
+    return notes
+
+
+def local_lines(report):
+    """Changed comparisons cover one line. Single-file probes cover a simple function."""
+    lines = {note["line"] for note in report.get("boundaries", ())}
+    for note in report.get("probes", ()):
+        lines.update(range(note["start"], note["line"] + 1))
+    return lines

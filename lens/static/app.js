@@ -72,7 +72,7 @@ function numbers() {
     const length = editor.value.split('\n').length;
     const visible = showingAI ? report?.suggestions?.findings : report?.findings;
     const hits = new Set(onOriginal ? [] : visible?.map(f => f.line));
-    const comparisons = new Set(onOriginal ? [] : report?.boundaries?.map(note => note.line));
+    const comparisons = new Set(onOriginal ? [] : (report?.boundaries || report?.probes || []).map(note => note.line));
     const gutter = $('numbers');
     gutter.replaceChildren();
     for (let i=1; i<=Math.min(length,1500); i++) {
@@ -154,6 +154,7 @@ function pyValue(value) {
 }
 function boundaryTitle(note) {
     const row = note.rows[1];
+    if (!note.from_op) return 'At '+note.name+' = '+row.input+', the result is '+pyValue(row.updated)+'.';
     return 'At '+note.name+' = '+row.input+', the result changes from '+
         pyValue(row.original)+' to '+pyValue(row.updated)+'.';
 }
@@ -162,19 +163,26 @@ function displayBoundary(note) {
     const tag = el('div','','tag');
     const link = el('button','Line '+note.line+' ↗');
     link.onclick = () => jump(note.line);
-    tag.append(el('strong','Integer boundary'), el('span',note.from_op+' → '+note.to_op), link);
+    const diff = Boolean(note.from_op);
+    tag.append(el('strong',diff ? 'Integer boundary' : 'Integer examples'),
+               el('span',diff ? note.from_op+' → '+note.to_op : note.to_op), link);
     const table = el('table','');
     table.setAttribute('aria-label','Results for three integer inputs');
     const head = el('tr','');
-    head.append(el('th',note.name), el('th','Original'), el('th','Updated'));
+    head.append(el('th',note.name));
+    if (diff) head.append(el('th','Original'));
+    head.append(el('th',diff ? 'Updated' : 'Result'));
     table.append(head);
     for (const row of note.rows) {
-        const tr = el('tr','',row.original === row.updated ? '' : 'different');
-        tr.append(el('td',row.input), el('td',pyValue(row.original)), el('td',pyValue(row.updated)));
+        const highlight = diff ? row.original !== row.updated : row.input === note.rows[1].input;
+        const tr = el('tr','',highlight ? 'different' : '');
+        tr.append(el('td',row.input));
+        if (diff) tr.append(el('td',pyValue(row.original)));
+        tr.append(el('td',pyValue(row.updated)));
         table.append(tr);
     }
     section.append(tag, el('h3',boundaryTitle(note)), table,
-        el('p','Check which result the requirement specifies at equality. PatchLens compared the expressions without running your code.'));
+        el('p','Check which result the requirement specifies at equality. PatchLens calculated these examples without running your code.'));
     $('results').append(section);
 }
 const rejectionLabels = {
@@ -231,12 +239,10 @@ function showView(scan, showAI) {
     $('copy').hidden = showAI;
     $('copyAI').hidden = !showAI;
     $('copyAI').disabled = !scan?.findings.length;
-    if (scan) {
-        $('ruleView').textContent = 'Rules · '+report.findings.length;
-        $('aiView').textContent = 'AI suggestions · '+scan.findings.length;
-        $('ruleView').setAttribute('aria-pressed', String(!showAI));
-        $('aiView').setAttribute('aria-pressed', String(showAI));
-    }
+    $('ruleView').textContent = scan ? 'Rules · '+report.findings.length : 'Rules';
+    $('aiView').textContent = scan ? 'AI suggestions · '+scan.findings.length : 'AI suggestions';
+    $('ruleView').setAttribute('aria-pressed', String(!showAI));
+    $('aiView').setAttribute('aria-pressed', String(showAI));
 }
 function display(data, showAI=false) {
     report = data;
@@ -250,7 +256,7 @@ function display(data, showAI=false) {
     box.scrollTop = 0;
     showView(data.suggestions,showAI);
     numbers();
-    for (const note of data.boundaries || []) displayBoundary(note);
+    for (const note of data.boundaries || data.probes || []) displayBoundary(note);
     if (data.suggestions) {
         scanSummary(data.suggestions);
         if (showAI) {
@@ -261,12 +267,12 @@ function display(data, showAI=false) {
     const ai = data.ai;
     if (ai.items) {
         const c = ai.coverage;
-        let progress = 'Explanations · '+c.ai_written+' AI-written · '+c.ai_selected+' AI-selected · '+c.rule_based+' rule-based';
+        let progress = 'Explanations · '+c.ai_selected+' AI-selected · '+c.rule_based+' rule-based';
         if (c.outside_limit) progress += '. AI covers up to the first '+ai.limit+' findings.';
         if (ai.status==='unavailable') progress += ' · Open Ollama and check the model is installed.';
         box.append(el('div',progress,'coverage'));
     }
-    if (!count && !data.boundaries?.length) {
+    if (!count && !data.boundaries?.length && !data.probes?.length) {
         const n = data.suggestions?.findings.length;
         const next = n ? 'Check AI suggestions for unverified notes.' : 'Run your tests to verify behavior.';
         box.append(el('p','No static rule findings. '+next,'empty good'));
@@ -275,9 +281,9 @@ function display(data, showAI=false) {
         card(row.line,row.severity,row.code,row.title,row.fix,noteFor(data,i));
     });
     if (!ai.items && ai.status==='ready') {
-        card(ai.line,'ai','Test idea',ai.observation,ai.test);
+        card(ai.line,'ai','Unverified test idea',ai.observation,ai.test);
     } else if (ai.status==='compared locally') {
-        box.append(el('div','The boundary comparison supplies the test cases. No AI request was needed.','coverage'));
+        box.append(el('div','The local check supplies the test cases. No AI request was needed.','coverage'));
     } else if (!ai.items && ai.status!=='off') {
         box.append(el('p','AI: '+ai.status+'. Rule results are still available. See Rule guide.','empty'));
     }
@@ -347,8 +353,8 @@ document.onkeydown = e => {
 };
 $('rules').onclick = () => document.querySelector('dialog').showModal();
 $('close').onclick = () => document.querySelector('dialog').close();
-$('ruleView').onclick = () => display(report);
-$('aiView').onclick = () => display(report,true);
+$('ruleView').onclick = () => { if (report?.suggestions) display(report); };
+$('aiView').onclick = () => { if (report?.suggestions) display(report,true); };
 
 async function copyRows(button, rows, label) {
     try {
@@ -387,6 +393,13 @@ $('copy').onclick = async () => {
                   ' · '+codeSpan(boundaryTitle(note))+' Check the intended result at equality.');
         for (const row of note.rows) {
             rows.push('  - Input '+row.input+' · original '+pyValue(row.original)+' · updated '+pyValue(row.updated));
+        }
+    }
+    for (const note of report.probes || []) {
+        rows.push('- L'+note.line+' Integer examples · '+codeSpan(boundaryTitle(note))+
+                  ' Check the intended result at equality.');
+        for (const row of note.rows) {
+            rows.push('  - Input '+row.input+' · result '+pyValue(row.updated));
         }
     }
     // Keep untrusted model text in plain, single-line Markdown code spans.

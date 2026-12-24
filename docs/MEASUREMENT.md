@@ -17,6 +17,10 @@ The [52 synthetic edits](../examples/diffs.json) consist of 26 buggy changes pai
 
 The static scorer matches the line and rule code. It reports false alarms, misses, affected clean edits and mean seconds per review, including the diff. On development edits it found 19/20 issues and missed an inclusive boundary. On the reserved split it found 4/6 and missed the aliased call and rectangle formula. Neither split produced an extra alert. See the 34-case set above for extra warnings.
 
+### Regression checks for PL119 to PL121
+
+Run `.venv/bin/python -m lens.benchmark --split mistakes`. The [28 additional edits](../examples/mistake_diffs.json) pair 14 mistakes with 14 clean changes. On the earlier implementation, PL119 missed one issue and raised three extra warnings. PL120 missed one and raised one extra warning. PL121 matched all four issues. After tuning, the exact line and rule match on all 14 issues with no extras. These are regression checks. They leave the original development and reserved splits unchanged and cannot establish results on new projects.
+
 ### Optional model runs
 
 The model benchmark scans independently, including lines that the workbench would compare locally. In the [delivery example](DEMO.md#compare-a-delivery-fee-at-the-cutoff), a suggestion that quotes line 3 and expects a zero fee at 499 gets a line match. Count that diagnosis and its proposed test as incorrect. The only changed result is at 500. The [regression test](../tests/test_boundaries.py) replays this failure with a simulated model response.
@@ -24,11 +28,16 @@ The model benchmark scans independently, including lines that the workbench woul
 If the models are installed locally, run each on the same split. The commands below are examples. No live model score is included.
 
 ```sh
+.venv/bin/python -m lens.benchmark --ai --model qwen2.5-coder:1.5b --details
 .venv/bin/python -m lens.benchmark --ai --model qwen2.5-coder:7b --details
 .venv/bin/python -m lens.benchmark --ai --model qwen3.5:9b --details
 ```
 
 Use `--split holdout` after tuning. Model output uses line matches only. Check every claim and test idea before counting a correct diagnosis. A wrong claim on a labelled line can inflate the line score. Incomplete cases stay in the denominator and cause a nonzero exit. Record the status, missed cases, rejected quotes and hardware alongside the timings. A missing model does not constitute an accuracy result.
+
+### Optional workbench state test
+
+With Node.js installed, run `node --test tests/workbench_state.cjs` from the repository root. It simulates a successful scan, a connection failure, a stale click and a retry using a minimal document and HTTP stubs. Check the layout and hidden tabs in a browser separately.
 
 ## Original v0.1.0 reference baseline
 

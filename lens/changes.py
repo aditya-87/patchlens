@@ -3,7 +3,7 @@ from dataclasses import asdict
 from difflib import SequenceMatcher
 import re
 
-from .boundaries import boundary_changes
+from .boundaries import boundary_changes, integer_probes
 from .rules import inspect_source
 
 
@@ -27,9 +27,10 @@ def added_lines(patch: str) -> set[int]:
     return added
 
 
-def review(source, before=None, changed=None, *, check_names=False, package=False):
+def review(source, before=None, changed=None, *, check_names=False, package=False, probe=False):
     issues = inspect_source(source, check_names=check_names, package=package)
     lines = source.splitlines()
+    full_file = changed is None and not (before or "").strip()
     if changed is None:
         changed = set(range(1, len(lines) + 1))
         if before is not None:
@@ -47,4 +48,8 @@ def review(source, before=None, changed=None, *, check_names=False, package=Fals
     notes = boundary_changes(before, source, changed)
     if notes:
         report["boundaries"] = notes
+    if probe and full_file:
+        probes = integer_probes(source)
+        if probes:
+            report["probes"] = probes
     return report

@@ -102,6 +102,8 @@ The original and updated versions agree at 499. An AI suggestion that expects fr
 
 Run **AI bug scan**. The only changed line already has a local comparison, so the model receives no request. **Copy report** includes the three inputs. Restore `>=` in **Updated** and review again. The comparison disappears because the versions now match.
 
+For a full-file check, reset the delivery example, leave **Updated** selected and switch off **Compare versions**. Select **AI bug scan** and run the review. The integer examples should give 50, 50 and 0 for inputs 499, 500 and 501. The table describes what the code does. Use the docstring to decide which output is wrong. This example needs no running model.
+
 For a separate test of **AI bug scan**, paste this into **Blank file**.
 
 ```python

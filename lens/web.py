@@ -11,6 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .ai_review import ai_review
 from .assistant import explain_findings as suggest
+from .boundaries import local_lines
 from .catalog import RULES
 from .changes import review
 from .rules import MAX_BYTES
@@ -87,7 +88,8 @@ def review_code(body: Input):
     try:
         if body.before and (len(body.before.splitlines()) > 1500 or len(body.before.encode()) > MAX_BYTES):
             raise ValueError("Original file exceeds the input limits.")
-        report = review(body.source, before=body.before, check_names=body.check_names)
+        report = review(body.source, before=body.before, check_names=body.check_names,
+                        probe=body.ai or body.scan)
     except UnicodeError:
         raise HTTPException(422, "Use UTF-8 Python text.") from None
     except ValueError as error:
@@ -95,7 +97,7 @@ def review_code(body: Input):
     report["ai"] = suggest(body.source, report) if body.ai else {"status": "off"}
     if body.scan:
         covered = {item["line"] for item in report["findings"]}
-        compared = {note["line"] for note in report.get("boundaries", [])}
+        compared = local_lines(report)
         report["suggestions"] = ai_review(body.source, report["changed"], rule_lines=covered,
                                           boundary_lines=compared)
     report["elapsed_ms"] = round(1000 * (perf_counter() - start), 2)

@@ -8,8 +8,9 @@ Try **Student report · 50 lines** in the [workbench](#running-locally). The ten
 | --- | ---: | ---: | ---: |
 | 40 development edits | 19 of 20 | 1 | 0 |
 | 12 reserved edits | 4 of 6 | 2 | 0 |
+| 28 regression edits for PL119–PL121 | 14 of 14 | 0 | 0 |
 
-The [diff benchmark](docs/MEASUREMENT.md) matches the exact line and rule code on small, hand-written changes. These cases cover PL101 to PL118. PL119 to PL121 are checked by unit tests only. Real projects can produce false alarms. The separate 34-case suite includes two extra warnings.
+The [diff benchmark](docs/MEASUREMENT.md) matches the exact line and rule code on small, hand-written changes. The original two splits are unchanged. The separate PL119–PL121 cases were used to improve the rules and help detect regressions. Real projects can produce false alarms. The separate 34-case suite includes two extra warnings.
 
 Try **Delivery fee · boundary** to see how changing `>=` to `>` affects an order of exactly 500. The workbench compares three integer inputs locally. The [demo](docs/DEMO.md) explains why an AI suggestion can quote the right line and still recommend the wrong test.
 
@@ -135,7 +136,7 @@ The [Dockerfile](Dockerfile) runs Uvicorn as a non-root user and checks `/health
 | PL117 | Error | `int("two")` | The supplied string cannot be parsed as a base-ten integer. | Pass decimal text to int or explicitly specify the intended base. |
 | PL118 | Error | `x, y = [1]` | The number of values cannot satisfy this unpacking assignment. | Match the number of targets to the values or use a starred target for extra values. |
 | PL119 | Warning | `for x in items: items.remove(x)` | Changing the size of a collection during iteration can skip items or raise RuntimeError. | Loop over a copy, such as `list(items)`, or build a new collection. |
-| PL120 | Warning | `a = items.sort()` | `sort` and `reverse` change a list in place and return `None`. | Call the method on its own line, or use `sorted` or `reversed`. |
+| PL120 | Warning | `a = items.sort()` | `sort` and `reverse` change a list in place and return `None`. | Call the method on its own line, or use `sorted(items)` or `list(reversed(items))` for a new list. |
 | PL121 | Error | `raise NotImplemented` | `NotImplemented` is not an exception, so raising it produces a `TypeError`. | Raise `NotImplementedError` instead. |
 
 The [catalog](lens/catalog.py) supplies the messages, reasons and test ideas. The command line, browser and GitHub integration check names by default. For partial snippets, turn off **Check names** or use `python3 -m lens.rules --snippet file.py`. The rule engine remains usable with just Python.
@@ -257,7 +258,7 @@ Select **AI explanations** and run a review. The [adapter](lens/assistant.py) ca
 
 The explanation counts cover every finding. For example, when the model selects five reviewed reasons for the ten findings in **Student report**, the workbench shows five AI-selected and five rule-based explanations. A failed request also uses a rule-based explanation.
 
-All 21 rules provide a test idea and an explanation if the model is unavailable or its answer fails validation. For PL101 and PL102, Ollama can write an explanation. If that fails, it gets one chance to select a reviewed reason. PL103 through PL121 use reviewed choices from the start to avoid inventing requirements or reversing the meaning of a comparison. The workbench distinguishes AI-written, AI-selected and rule-based reasons. Verify generated wording before acting on it.
+For all 21 rules, Ollama selects a reviewed reason. PatchLens checks the line and the exact wording. A rejected choice gets one retry within the time budget. If the model is unavailable or both choices fail, the built-in reason appears with a rule-based label. The rule always supplies the test idea for a finding. General test suggestions on clean edits and the separate AI bug scan still require human review.
 
 ### Look beyond the rule set
 
@@ -269,7 +270,7 @@ Select **AI bug scan** and **Run review**. The [scanner](lens/ai_review.py) asks
 .venv/bin/python -m lens.bot preview 7 --scan
 ```
 
-The scan skips lines with rule findings. In the workbench and file scans with an original version, it also skips lines with a local [integer boundary comparison](lens/boundaries.py). This can miss a second issue on a skipped line. To include those lines in a standalone file scan, append `--include-flagged` to either `lens.ai_review` command above. The model benchmark also checks all eligible changed lines so you can measure the model independently.
+The scan skips lines with rule findings. With no original file, the workbench’s two AI modes and the default file scanner can calculate results for three inputs to a simple integer threshold function. They skip that function as a model target. The table leaves the intended result for you to check. In the workbench and file scans with an original version, it also skips lines with a local [integer boundary comparison](lens/boundaries.py). This can miss a second issue on a skipped line. To include those lines in a standalone file scan, append `--include-flagged` to either `lens.ai_review` command above. The model benchmark also checks all eligible changed lines so you can measure the model independently.
 
 Each suggestion needs a matching quote on an eligible line, an explanation, a severity and a test idea. Matching the quote establishes the location only. Verify the claim manually. The scan reports skipped blocks and model failures. Expand the rejected count for a breakdown of formatting, location, quotation and duplication problems.
 
@@ -381,7 +382,7 @@ On an Apple M4 running Python 3.13.15, three runs of 500 sequential 121-line rev
 
 ## Limitations
 
-- **Coverage.** Static checks can miss bugs and flag harmless code. A clean report leaves runtime behavior unverified. The benchmark scores rule counts per example and cannot establish line accuracy or model quality.
+- **Coverage.** Static checks can miss bugs and flag harmless code. A clean report leaves runtime behavior unverified. The snippet evaluation counts rule codes. The diff benchmark checks lines and codes. Neither measures whether a model explanation is correct.
 - **Input.** Each file must be UTF-8 Python within 48,000 bytes and 1,500 lines. A PR may contain up to 100 changed files. The first ten non-removed Python candidates consume the review budget, including skipped files.
 - **Partial reviews.** Missing or incomplete patches, invalid syntax and oversized files can cause skips. The summary shows at most 12 finding details and retains the total count.
 - **Publication.** The search stops after 300 comments if it cannot establish whether a summary exists. Concurrent publishers or a new commit during a write can still produce duplicate or outdated feedback. Use a single publisher per PR.

@@ -60,7 +60,7 @@ def measure(cases, *, scan=False, details=False, transport=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--split", choices=["development", "holdout"], default="development")
+    parser.add_argument("--split", choices=["development", "holdout", "mistakes"], default="development")
     parser.add_argument("--ai", action="store_true", help="Score AI discovery by line. Uses local Ollama.")
     parser.add_argument("--model", help="Override PATCHLENS_MODEL for this run")
     parser.add_argument("--details", action="store_true", help="Include each result for manual verification")
@@ -69,7 +69,8 @@ def main():
         if not args.ai:
             parser.error("--model requires --ai")
         os.environ["PATCHLENS_MODEL"] = args.model
-    cases = json.loads(Path("examples/diffs.json").read_text(encoding="utf-8"))
+    filename = "mistake_diffs.json" if args.split == "mistakes" else "diffs.json"
+    cases = json.loads((Path("examples") / filename).read_text(encoding="utf-8"))
     batch = [case for case in cases if case["split"] == args.split]
     result = measure(batch, scan=args.ai, details=args.details)
     print(json.dumps({"split": args.split, **result}, indent=2))

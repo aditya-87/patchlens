@@ -8,6 +8,7 @@ import httpx
 from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .boundaries import local_lines
 from .catalog import RULES
 
 MODEL = "qwen2.5-coder:1.5b"
@@ -24,23 +25,6 @@ def model_options():
     if name.casefold().startswith("qwen3"):
         settings["think"] = False
     return settings
-
-
-def relevant(code, text):
-    """Filter free-form observations. This heuristic cannot verify all claims."""
-    s = text.casefold()
-    if code == "PL101":
-        omitted = re.search(r"omit|no (?:explicit |new )?(?:cart|list|argument|value)|"
-                            r"\bwithout\b|(?:using|use|uses|rely on|relies on) (?:the )?default|"
-                            r"(?:isn.t|not) (?:provided|passed|supplied|specified|given)|"
-                            r"unspecified|missing argument|left out", s)
-        shared = re.search(r"shar|reus|retain|persist|carr|accumulat|leak|same (?:list|object|cart)|previous|earlier", s)
-        return bool(omitted and shared and "same argument" not in s)
-    if code == "PL102":
-        return bool(re.search(r"all (?:errors|exceptions)|unrelated|unexpected|too broad|too many|"
-                              r"every exception|keyboardinterrupt|unintended|systemexit|other (?:errors|exceptions)", s)
-                    and not re.search(r"return(?:s|ing)? (?:0|zero)|invalid numeric text|instead of (?:0|1)", s))
-    return True
 
 
 class Explanation(BaseModel):
@@ -77,15 +61,12 @@ def _ask(client, context, target, deadline):
         remaining = deadline - monotonic()
         if remaining <= 0:
             return {"status": "timed out"}
-        # A rejected free-form answer gets one narrower retry within the same
-        # time budget. Only the two rules with writing prompts start with free text.
-        select = bool(guide and (attempt or not guide.writing_prompt))
-        if select:
+        # Even a fluent, on-topic sentence can say the opposite of the rule.
+        # Constrain generation and independently verify the selected text below.
+        if guide:
             schema["properties"]["observation"]["enum"] = list(guide.reasons)
             task = ("Choose the reason that best explains the supplied finding. "
                     "Copy one option verbatim into observation. Options: " + json.dumps(guide.reasons))
-        elif guide:
-            task = "Explain the supplied finding in one short sentence. " + guide.writing_prompt
         elif target:
             task = "Explain the supplied finding on the indicated line."
         else:
@@ -131,21 +112,19 @@ def _ask(client, context, target, deadline):
             if answer.line not in context or (target and answer.line != target["line"]):
                 status = "invalid line"
                 continue
-            valid = (answer.observation in guide.reasons if select
-                     else relevant(code, answer.observation))
-            if not valid:
+            if guide and answer.observation not in guide.reasons:
                 status = "explanation withheld"
                 continue
             output = {"status": "ready", **answer.model_dump()}
             if guide:
                 output.update(test=guide.test, test_source="rule")
-                output["observation_source"] = "ai_selected" if select else "ai_written"
+                output["observation_source"] = "ai_selected"
             return output
         except httpx.TimeoutException:
             return {"status": "timed out"}
         except httpx.HTTPError:
             return {"status": "unavailable"}
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, RecursionError):
             status = "invalid response"
     return {"status": status}
 
@@ -155,8 +134,8 @@ def _review(source, result, transport, limit):
     changed = [i for i in result["changed"] if 1 <= i <= len(lines)]
     if not changed:
         return [{"status": "no changes"}]
-    if not result["findings"] and result.get("boundaries"):
-        compared = {note["line"] for note in result["boundaries"]}
+    compared = local_lines(result)
+    if not result["findings"] and compared:
         changed = [i for i in changed if i not in compared and lines[i-1].strip()
                    and not lines[i-1].lstrip().startswith("#")]
         if not changed:

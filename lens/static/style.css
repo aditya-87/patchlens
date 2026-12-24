@@ -101,7 +101,7 @@ dialog .bar{position:sticky;top:0;background:white}
 @media(max-width:1120px){.action{gap:9px}.run span{display:none}}
 .result-bar{height:auto;min-height:66px;flex-wrap:wrap;padding-block:10px;gap:8px}
 .result-bar [hidden]{display:none}
-#views{display:inline-flex;max-width:100%;gap:3px;background:#f2f4f6;border-radius:9px;padding:3px}
+#views:not([hidden]){display:inline-flex;max-width:100%;gap:3px;background:#f2f4f6;border-radius:9px;padding:3px}
 #views button{padding:8px 10px;line-height:1.3;background:transparent;border:1px solid transparent;color:#536170}
 #views button[aria-pressed=true]{background:white;color:var(--ink);border-color:var(--line);box-shadow:0 1px 2px #18232d0a}
 #aiView[aria-pressed=true]{color:#723d95}

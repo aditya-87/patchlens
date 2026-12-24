@@ -143,3 +143,65 @@ class BoundaryTests(TestCase):
         self.assertEqual(result["tp"], 1)
         self.assertIn("line only", result["match"])
         self.assertEqual(result["details"][0]["findings"], [WRONG])
+
+
+class SingleFileBoundaryTests(TestCase):
+    def test_pasted_delivery_needs_no_model_and_makes_no_claim_about_intent(self):
+        for mode in ({"ai": True}, {"scan": True}):
+            for before in (None, "", "  "):
+                with self.subTest(mode=mode, before=before), patch("httpx.Client.post") as post:
+                    body = LocalClient(app).post("/api/review", json={
+                        "source": UPDATED, "before": before, **mode,
+                    }).json()
+                    post.assert_not_called()
+                    self.assertEqual(body["findings"], [])
+                    self.assertNotIn("boundaries", body)
+                    note, = body["probes"]
+                    self.assertEqual(note["rows"], [
+                        {"input": 499, "updated": 50},
+                        {"input": 500, "updated": 50},
+                        {"input": 501, "updated": 0},
+                    ])
+                    status = body["suggestions"] if "scan" in mode else body["ai"]
+                    self.assertEqual(status["status"], "compared locally")
+                    self.assertNotIn(WRONG["problem"], str(body))
+
+    def test_probe_scope(self):
+        self.assertNotIn("probes", review(UPDATED))
+        self.assertNotIn("probes", review(UPDATED, UPDATED, probe=True))
+        self.assertNotIn("probes", review(UPDATED, changed={3}, probe=True))
+        for arg in ("x: float", "x=other()", "x, y", "x: type_of()"):
+            self.assertNotIn("probes", review(f"def f({arg}):\n    return x > 1", probe=True))
+        note, = review("def f(x: int):\n    return -3 >= x", probe=True)["probes"]
+        self.assertEqual([row["updated"] for row in note["rows"]], [True, True, False])
+
+    def test_scan_keeps_other_functions_and_ignores_moved_claims(self):
+        source = UPDATED + "\n\ndef area(w, h):\n    return w + h"
+        other = dict(WRONG, line=6, evidence="w + h", problem="Area needs multiplication.",
+                     test="Check a rectangle with sides 2 and 3.")
+
+        def simulate(request):
+            msg = json.loads(json.loads(request.content)["messages"][1]["content"])
+            self.assertEqual(msg["changed_lines"], [5, 6])
+            self.assertNotIn("order_total", msg["code"])
+            return reply(WRONG, other)
+
+        def scan(source, changed, **kwargs):
+            return ai_review(source, changed, httpx.MockTransport(simulate), **kwargs)
+
+        with patch("lens.web.ai_review", side_effect=scan):
+            body = LocalClient(app).post("/api/review", json={"source": source, "scan": True}).json()
+        self.assertEqual(body["suggestions"]["findings"], [other])
+        self.assertEqual(body["suggestions"]["skipped_boundary_lines"], 3)
+
+    def test_cli_opt_out_keeps_raw_model_diagnostics_available(self):
+        with TemporaryDirectory() as folder:
+            target = Path(folder) / "fee.py"
+            target.write_text(UPDATED, encoding="utf8")
+            for flags, lines in (([], {1, 2, 3}), (["--include-flagged"], set())):
+                argv = ["lens.ai_review", str(target), *flags]
+                with patch.object(sys, "argv", argv), redirect_stdout(StringIO()) as output, \
+                        patch("lens.ai_review.ai_review", return_value={}) as scan:
+                    main()
+                self.assertEqual(scan.call_args.kwargs["boundary_lines"], lines)
+                self.assertEqual("probes" in json.loads(output.getvalue()), not flags)

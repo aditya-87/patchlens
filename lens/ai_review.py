@@ -11,6 +11,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .assistant import BUDGET_SECONDS, URL, model_options
+from .boundaries import local_lines
 from .changes import review
 from .rules import MAX_BYTES, MAX_LINES
 
@@ -223,13 +224,14 @@ def main():
     try:
         source = read_source(args.file)
         before = read_source(args.before) if args.before else None
-        report = review(source, before, check_names=True, package=args.file.name == "__init__.py")
+        report = review(source, before, check_names=True, package=args.file.name == "__init__.py",
+                        probe=not args.include_flagged)
         covered = set() if args.include_flagged else {f["line"] for f in report["findings"]}
-        notes = report.get("boundaries", [])
-        compared = set() if args.include_flagged else {note["line"] for note in notes}
+        compared = set() if args.include_flagged else local_lines(report)
         result = ai_review(source, report["changed"], rule_lines=covered, boundary_lines=compared)
-        if notes:
-            result["boundaries"] = notes
+        for field in ("boundaries", "probes"):
+            if field in report:
+                result[field] = report[field]
     except (OSError, ValueError, SyntaxError, RecursionError) as exc:
         parser.error(str(exc))
     print(json.dumps({"preview_only": True, "verify_manually": True, **result}, indent=2))

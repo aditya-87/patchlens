@@ -62,7 +62,9 @@ Two companion tests cover edits to a handler body (`test_exception_body_only`) a
 
 PL112 binds inert placeholders to plain top-level signatures. It skips decorators, indirect calls and argument expansion. PL113 considers top-level imports and exempts explicit re-exports and package initializers on file-based paths. PL114 looks for a missing name anywhere in the file. A binding in a different function can mask an error. Star imports disable this check. PL115 considers a final conditional that can fall through in a function returning a value. Intentional implicit returns can also trigger it.
 
-PL119 follows a loop over a plain name and flags calls or `del` statements that shrink or grow it, unless the loop is left afterward. It ignores `append`, which worklists use on purpose, and does not follow aliases or attributes. PL120 cannot know the receiver's type for `sort`, so a custom method that returns a value can trigger it. It flags `reverse` only when the previous statement shows the receiver is a list.
+PL119 checks direct `remove`, `insert`, `pop`, `clear` and single-index deletion inside a loop over a name. A backwards walk distinguishes a guaranteed exit from a `continue` that bypasses a later `break`. The check skips rebinding, deferred generator or lambda bodies, aliases, attribute receivers and intentional worklist patterns such as `append`. Complex jumps and immediate consumption of generators can still fool it.
+
+PL120 checks saved or returned results of in-place methods. For `reverse`, it looks for a list literal, an unshadowed `list()` constructor or a simple list-annotated parameter with an unambiguous binding. For `sort`, it skips obvious constructors of local classes that define their own method. Other custom methods can still trigger warnings. PL121 skips ambiguous bindings of `NotImplemented`, including wildcard imports.
 
 The 21 rules share a [message catalog](../lens/catalog.py) across the CLI, browser, GitHub and AI explanations. A rule has a code, severity, reason choices, fix and test idea. To add one, implement the check, register those fields and add both a triggering and a clean example.
 
@@ -109,7 +111,7 @@ The [Ollama adapter](../lens/assistant.py) adds optional explanations after the 
 
 Each explanation request includes a short excerpt of changed lines, capped at 160 characters per line. The adapter checks the response shape and line number. A well-formed explanation can still reverse the meaning of a comparison.
 
-PL101 and PL102 start with a short generated explanation. A failed validation narrows the retry to a set of reviewed reasons. PL103 through PL121 start with reviewed choices because an unconstrained reply could invent required behavior for a zero divisor or reverse the meaning of equality. PatchLens checks every selection against the allowed text and supplies test plans for all 21 rules. If the model fails, the first reviewed reason is shown as rule-based. The original failure status remains available and the fallback does not increase the model success count. The [coverage tests](../tests/test_ai_coverage.py) exercise both paths.
+All 21 rules constrain both attempts to reviewed reasons. Even a reply containing all the expected keywords can reverse a rule by adding “never”. Requiring an exact selection prevents that failure in the cart examples. PatchLens checks every selection against the allowed text and supplies test plans for all 21 rules. If the model fails, the first reviewed reason is shown as rule-based. The original failure status remains available and the fallback does not increase the model success count. The [coverage tests](../tests/test_ai_coverage.py) exercise both paths.
 
 ## Integer boundary comparisons
 
@@ -118,6 +120,8 @@ When both versions are available, the [comparison helper](../lens/boundaries.py)
 For an ordinary integer parameter the helper computes three examples using only the comparison operator and known values. The middle row shows where behavior changes. A reviewer checks the requirement to decide whether that change is correct. Custom comparison methods and real caller inputs are outside this analysis.
 
 The workbench and file scanner expose these notes in `boundaries` separately from rule and model findings. By default those lines skip free-form suggestions. Use `--include-flagged` in the file scanner to evaluate the model independently. The GitHub path uses changed line numbers without a complete original file, so these notes stay local.
+
+With a missing or blank original, AI modes in the workbench and the default file scanner can return `probes`. Each shows the current results below, at and above a cutoff, with no claim about the intended behavior. This narrower case accepts only a single parameter, no defaults, a simple signature and the supported return shape. The whole simple function is excluded as a model target, including its docstring. Other functions remain eligible. The raw benchmark and `--include-flagged` remain independent. A probe can hide a different bug in that function. Neither a probe nor a comparison changes the static rule count.
 
 ## AI bug scan
 

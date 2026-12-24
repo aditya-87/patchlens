@@ -7,6 +7,7 @@ from unittest.mock import patch
 import httpx
 
 from lens.assistant import explain_findings, suggest
+from lens.catalog import RULES
 from lens.changes import review
 from lens.web import app
 from tests.local_client import LocalClient
@@ -18,8 +19,8 @@ CART = Path("examples/cart.py").read_text(encoding="utf8")
 def reply(line, test="Try two separate calls and expect independent results.", reason="stop", observation=None):
     if observation is None:
         observation = {
-            1: "Calls that omit the cart can share items from earlier calls.",
-            9: "A bare handler can hide unexpected exceptions.",
+            1: RULES["PL101"].reasons[0],
+            9: RULES["PL102"].reasons[0],
         }.get(line, "A potential issue on this line.")
     content = {"line": line, "observation": observation, "test": test}
     return httpx.Response(200, json={"message": {"content": json.dumps(content)},
@@ -156,11 +157,29 @@ class CoverageTests(TestCase):
         def answer(request):
             data = json.loads(request.content)
             self.assertNotIn("test", data["format"]["required"])
-            payload = {"line": 1, "observation": "Calls that omit the cart share a single default list."}
+            payload = {"line": 1, "observation": RULES["PL101"].reasons[1]}
             return httpx.Response(200, json={"message": {"content": json.dumps(payload)}})
         source = "def add(item, cart=[]): cart.append(item)"
         result = explain_findings(source, review(source), httpx.MockTransport(answer))
         self.assertEqual(result["explained"], 1)
+
+    def test_reversed_claims_with_relevant_keywords_fall_back(self):
+        wrong = {
+            1: "Calls that omit the argument never share earlier changes.",
+            9: "A bare except never catches unexpected exceptions.",
+        }
+
+        def contradict(request):
+            line = finding(request)["line"]
+            return reply(line, observation=wrong[line])
+
+        data = explain_findings(CART, review(CART), httpx.MockTransport(contradict))
+        self.assertEqual(data["explained"], 0)
+        self.assertEqual(data["coverage"]["rule_based"], 2)
+        for note in data["items"]:
+            self.assertEqual(note["status"], "explanation withheld")
+            self.assertEqual(note["rule_explanation"], RULES[note["code"]].reasons[0])
+            self.assertNotIn(wrong[note["line"]], str(data))
 
     def test_cart_default_regression(self):
         # Only trusted fixtures shipped with the tests are imported, never review input.
@@ -228,7 +247,7 @@ class ExplanationFallbackTests(TestCase):
         self.assertIn("ZeroDivisionError", data["items"][3]["rule_explanation"])
         self.assertNotIn("Return a message", str(data))
 
-    def test_generated_first_then_constrained_retry(self):
+    def test_cart_uses_reviewed_choices_on_both_attempts(self):
         for source in ("def append(x, values=[]): values.append(x)", "try: run()\nexcept: pass"):
             with self.subTest(source=source):
                 seen = []
@@ -237,12 +256,13 @@ class ExplanationFallbackTests(TestCase):
                     schema = json.loads(request.content)["format"]
                     choices = schema["properties"]["observation"].get("enum")
                     seen.append(choices)
-                    text = choices[-1] if choices else "A statement that fails the relevance check."
+                    text = choices[-1] if len(seen) == 2 else "An unreviewed explanation."
                     return reply(finding(request)["line"], observation=text)
 
                 note = suggest(source, review(source), httpx.MockTransport(answer))
                 self.assertEqual(len(seen), 2)
-                self.assertIsNone(seen[0])
+                self.assertEqual(seen[0], list(RULES[note["code"]].reasons))
+                self.assertEqual(seen[1], seen[0])
                 self.assertEqual(note["observation_source"], "ai_selected")
                 self.assertEqual(note["observation"], seen[1][-1])
                 self.assertNotIn("rule_explanation", note)

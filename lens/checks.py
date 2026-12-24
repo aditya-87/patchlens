@@ -177,6 +177,10 @@ class Checks:
         self.package = package
         self.signatures = {}
         self.issues = []
+        self.loop_lines = set()
+        self.body_bindings = {}
+        self.custom_sort = {cls.name for cls in tree.body if isinstance(cls, ast.ClassDef)
+                            and any(isinstance(m, FUNCTIONS) and m.name == "sort" for m in cls.body)}
         self.previous = {}
         for fn in tree.body:
             if isinstance(fn, FUNCTIONS) and not fn.decorator_list and self.bound[fn.name] == 1:
@@ -400,7 +404,8 @@ class Checks:
             self.loop_changes(node)
         elif isinstance(node, ast.Raise):
             error = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
-            if isinstance(error, ast.Name) and error.id == "NotImplemented" and not self.bound[error.id]:
+            if (isinstance(error, ast.Name) and error.id == "NotImplemented"
+                    and not self.bound[error.id] and "*" not in self.bound):
                 self.add(node, "PL121")
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.Return)):
             self.saved_in_place(node)
@@ -423,6 +428,16 @@ class Checks:
         def is_name(node):
             return isinstance(node, ast.Name) and node.id == name
 
+        def immediate(root):
+            # A deferred lambda or generator body might never run in this loop.
+            pending = [root]
+            while pending:
+                node = pending.pop()
+                if isinstance(node, (*SCOPES, ast.GeneratorExp)):
+                    continue
+                yield node
+                pending.extend(ast.iter_child_nodes(node))
+
         def changes(stmt):
             if isinstance(stmt, ast.Delete):
                 return any(isinstance(t, ast.Subscript) and is_name(t.value)
@@ -431,27 +446,74 @@ class Checks:
                 return False
             return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                        and n.func.attr in ("remove", "insert", "pop", "clear") and is_name(n.func.value)
-                       for n in ast.walk(stmt))
+                       for n in immediate(stmt))
 
-        def scan(block, leaves, inner):
-            for i, stmt in enumerate(block):
+        def scan(block, leaves, break_leaves=True, continue_leaves=False):
+            # Walk backwards. A continue can bypass a later break. An if must
+            # leave on both paths before it can suppress a preceding mutation.
+            for stmt in reversed(block):
                 if isinstance(stmt, SCOPES):
                     continue
-                # A break in a nested loop does not leave the loop being checked.
-                exits = (ast.Return, ast.Raise) if inner else (ast.Return, ast.Raise, ast.Break)
-                done = leaves or any(isinstance(s, exits) for s in block[i:])
-                seen = any(f.code == "PL119" and f.line == stmt.lineno for f in self.issues)
-                if not seen and changes(stmt) and not done:
+                if isinstance(stmt, EXITS):
+                    if isinstance(stmt, ast.Break):
+                        leaves = break_leaves
+                    elif isinstance(stmt, ast.Continue):
+                        leaves = continue_leaves
+                    else:
+                        leaves = True
+                    continue
+                if isinstance(stmt, ast.If):
+                    yes = scan(stmt.body, leaves, break_leaves, continue_leaves)
+                    no = scan(stmt.orelse, leaves, break_leaves, continue_leaves)
+                    leaves = yes and no
+                    continue
+                if not leaves and stmt.lineno not in self.loop_lines and changes(stmt):
                     self.add(stmt, "PL119", name[:40])
-                nested = inner or isinstance(stmt, (ast.For, ast.AsyncFor, ast.While))
+                    self.loop_lines.add(stmt.lineno)
+                if isinstance(stmt, (ast.For, ast.AsyncFor, ast.While)):
+                    # Inner breaks resume after the inner loop. An inner continue
+                    # may also reach its else suite before the outer loop resumes.
+                    normal = scan(stmt.orelse, leaves, break_leaves, continue_leaves)
+                    scan(stmt.body, normal and leaves, leaves, normal and leaves)
+                    leaves = normal and leaves
+                    continue
                 parts = [getattr(stmt, f, []) for f in ("body", "orelse", "finalbody")]
                 parts += [p.body for p in getattr(stmt, "handlers", []) + getattr(stmt, "cases", [])]
                 for part in parts:
-                    scan(part, done, nested)
+                    if part:
+                        scan(part, leaves, break_leaves, continue_leaves)
+            return leaves
 
-        # A loop that rebinds the name may be changing a different object.
-        if not any(is_name(n) and isinstance(n.ctx, ast.Store) for s in loop.body for n in ast.walk(s)):
-            scan(loop.body, False, False)
+        # The loop target itself can also bind the name to a different object.
+        if not any(is_name(n) and isinstance(n.ctx, ast.Store)
+                   for s in [loop.target, *loop.body] for n in immediate(s)):
+            scan(loop.body, False)
+
+    def list_receiver(self, receiver):
+        value = self.prior(receiver)
+        if kind(value) is list or self.builtin(value, {"list"}):
+            return True
+        # Respect an explicit list or list[T] parameter only with no rebinding.
+        if not isinstance(receiver, ast.Name) or self.bound["list"] or "*" in self.bound:
+            return False
+        scope = self.parents.get(receiver)
+        while scope and not isinstance(scope, SCOPES):
+            scope = self.parents.get(scope)
+        if isinstance(scope, FUNCTIONS):
+            if scope not in self.body_bindings:
+                self.body_bindings[scope] = {
+                    name for stmt in scope.body for node in ast.walk(stmt) for name in bindings(node)
+                }
+            if receiver.id in self.body_bindings[scope]:
+                return False
+            args = scope.args
+            for arg in [*args.posonlyargs, *args.args, *args.kwonlyargs]:
+                if arg.arg == receiver.id:
+                    annotation = arg.annotation
+                    if isinstance(annotation, ast.Subscript):
+                        annotation = annotation.value
+                    return isinstance(annotation, ast.Name) and annotation.id == "list"
+        return False
 
     def saved_in_place(self, node):
         call = node.value
@@ -460,8 +522,12 @@ class Checks:
         method = call.func.attr
         # Other libraries have sort and reverse methods that do return a value.
         if method == "sort" and all(k.arg in ("key", "reverse") for k in call.keywords):
+            receiver = self.prior(call.func.value)
+            if (isinstance(receiver, ast.Call) and isinstance(receiver.func, ast.Name)
+                    and receiver.func.id in self.custom_sort):
+                return
             self.add(call, "PL120", "sort")
-        elif method == "reverse" and not call.keywords and kind(self.prior(call.func.value)) is list:
+        elif method == "reverse" and not call.keywords and self.list_receiver(call.func.value):
             self.add(call, "PL120", "reverse")
 
     def run(self):

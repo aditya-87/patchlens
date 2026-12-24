@@ -8,7 +8,6 @@ class Rule(NamedTuple):
     fix: str
     reasons: tuple[str, ...]  # First choice is also the offline explanation.
     test: str
-    writing_prompt: str = ""
 
 
 RULES = {
@@ -21,8 +20,6 @@ RULES = {
         ),
         "Call the function twice, omitting the optional collection both times. "
         "After the fix, the second call should not inherit changes from the first.",
-        "Explain how calls that omit the argument can share earlier changes. "
-        "Mention the omitted argument and the shared default. Avoid claiming that every call uses it.",
     ),
     "PL102": Rule(
         "warning", "Bare exception handler",
@@ -33,8 +30,6 @@ RULES = {
         ),
         "Check that the expected exception still gets handled. Trigger an unrelated "
         "exception in the same block and check that it propagates after the fix.",
-        "Explain why catching unexpected exceptions here can hide a bug. "
-        "Do not judge the fallback value or invent a requirement.",
     ),
     "PL103": Rule(
         "error", "Zero divisor",
@@ -193,7 +188,7 @@ RULES = {
     ),
     "PL120": Rule(
         "warning", "Saved result of an in-place method",
-        "Call sort or reverse on its own line, or use sorted or reversed to get a result.",
+        "Call the method on its own line, or use sorted(items) or list(reversed(items)) for a new list.",
         (
             "The list methods sort and reverse change the list in place and return None.",
             "Saving or returning this result can pass None to later code instead of a list.",
