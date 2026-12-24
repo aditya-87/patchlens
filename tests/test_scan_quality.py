@@ -25,6 +25,58 @@ AVERAGE = dict(ITEM, line=6, evidence="return sum(marks) / len(marks)",
 
 
 class ScanQualityTests(TestCase):
+    def test_multiline_test_replay(self):
+        source = '''def rectangle_area(length, width):
+    """Return the area of a rectangle."""
+    return length + width
+
+
+def calculate_discount(price):
+    """Return the final price after a 20 percent discount."""
+    return price * 0.2
+
+
+def is_even(number):
+    """Return True if the number is even."""
+    return number % 2 == 1
+
+
+def square(number):
+    """Return the square of a number."""
+    return number * number'''
+        area = dict(line=3, evidence="return length + width", severity="high",
+                    problem="wrong calculation", test="Input: length=5, width=3\nExpected: 15\nActual: 8")
+        discount = dict(line=8, evidence="return price * 0.2", severity="high",
+                        problem="The calculation is incorrect. It returns 20% of the price "
+                                "instead of the final price after a 20% discount.",
+                        test="Input: 100\nExpected: 80\nActual: 20")
+        replies = iter([reply(area), reply(discount), reply(), reply()])
+        result = ai_review(source, range(1, 19), httpx.MockTransport(lambda req: next(replies)))
+        self.assertEqual(result["status"], "ready", result)
+        self.assertEqual(result["completed_blocks"], 4)
+        self.assertEqual(result["failed_blocks"], 0)
+        self.assertEqual(result["rejected"], 0)
+        self.assertEqual(result["findings"], [
+            dict(area, test="Input: length=5, width=3 Expected: 15 Actual: 8"),
+            dict(discount, test="Input: 100 Expected: 80 Actual: 20"),
+        ])
+
+    def test_test_line_breaks_do_not_relax_quote_checks(self):
+        item = dict(ITEM, test="Try 2 and 3.\r\nExpect 6.")
+        items = [item, dict(item, evidence="w * h"), dict(item, evidence="w\n+ h"),
+                 dict(item, line=1)]
+        result = ai_review(SOURCE, [2], httpx.MockTransport(lambda req: reply(*items)))
+        self.assertEqual(result["findings"], [dict(item, test="Try 2 and 3. Expect 6.")])
+        self.assertEqual(result["rejected_by_reason"], {"bad_quote": 2, "outside_target": 1})
+
+    def test_invalid_test_text_is_still_rejected(self):
+        for text in ("\n  \n  ", "a\nb", "a\r\nbc", "bad\x00test", "bad\x1btest",
+                     "x" * 299 + "\n\n", "bad\u202etest", 12345):
+            with self.subTest(text=text):
+                item = dict(ITEM, test=text)
+                result = ai_review(SOURCE, [2], httpx.MockTransport(lambda req: reply(item)))
+                self.assertEqual(result["rejected_by_reason"], {"malformed": 1})
+
     def test_student_report_rejects_ai_claim_on_line_six(self):
         calls = []
 

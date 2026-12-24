@@ -42,6 +42,16 @@ class Issue(BaseModel):
     severity: Literal["low", "medium", "high"]
     test: str = Field(min_length=5, max_length=300)
 
+    @field_validator("test")
+    @classmethod
+    def flatten_test(cls, value):
+        # Ollama can split input, expected and actual across lines. Preserve
+        # the original size limit and never rewrite the quoted source.
+        value = value.replace("\r\n", "\n").replace("\n", " ")
+        if len(value.strip()) < 5:
+            raise ValueError("Expected a test idea of at least five characters")
+        return value
+
     @field_validator("problem", "test")
     @classmethod
     def single_line(cls, value):
