@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .assistant import BUDGET_SECONDS, URL, model_options
 from .boundaries import local_lines
 from .changes import review
+from .predictions import check_example
 from .rules import MAX_BYTES, MAX_LINES
 
 MAX_BLOCKS = 12
@@ -130,9 +131,10 @@ def context_rows(nodes, required, module, lines, *, module_level=False):
     return sorted(required | extra)
 
 
-def blocks(source, changed):
+def blocks(source, changed, *, tree=None):
     """Keep each changed function together and include complete module statements."""
-    tree = ast.parse(source)
+    if tree is None:
+        tree = ast.parse(source)
     lines = source.splitlines()
     imports = set()
     for node in tree.body:
@@ -163,15 +165,15 @@ def blocks(source, changed):
         yield context_rows(statements, required, tree.body, lines, module_level=True), left
 
 
-# Only reject an explicit identical pair of simple literal results.
-_EQUAL_RESULTS = re.compile(
-    r"\bexpected(?: output| result)?:\s*(?P<result>None|True|False|-?[0-9]+(?:\.[0-9]+)?)"
-    r"[,; ]+actual(?: output| result)?:\s*(?P=result)\.?$", re.I
+# Exclude a few unambiguous style-only claims from the correctness preview.
+_STYLE = re.compile(
+    r"^the function (?:name [^ ]+ is not descriptive|(?:definition |\S+ )?"
+    r"(?:does not have|is missing) a docstring)\b", re.I
 )
 
 
 def rejection_reason(issue, lines, hit, covered, seen):
-    """Only the location can be corroborated. A person must still check the claim."""
+    """Check location, quotation, duplicates and a few style-only patterns."""
     if issue.line in covered:
         return "rule_line"
     if issue.line not in hit:
@@ -180,8 +182,8 @@ def rejection_reason(issue, lines, hit, covered, seen):
     if (not quote.isprintable() or len(quote.strip()) < 3 or keyword.iskeyword(quote.strip())
             or not any(c.isalnum() for c in quote) or quote not in lines[issue.line - 1]):
         return "bad_quote"
-    if _EQUAL_RESULTS.search(issue.test.strip()):
-        return "same_result"
+    if _STYLE.match(issue.problem.strip()):
+        return "style_only"
     if (issue.line, quote.strip()) in seen:
         return "duplicate"
     return None
@@ -214,6 +216,7 @@ def ai_review(source, changed, transport=None, *, deadline=None, rule_lines=(), 
         return result
     if deadline is None:
         deadline = monotonic() + BUDGET_SECONDS
+    tree = ast.parse(source)
     seen = set()
     stopped = None
 
@@ -229,7 +232,7 @@ def ai_review(source, changed, transport=None, *, deadline=None, rule_lines=(), 
 
     # Keep covered lines as context, but do not spend a request on an entire
     # block if all its targets have already been flagged by the rules.
-    pending = ((numbers, hit - covered) for numbers, hit in blocks(source, targets) if hit - covered)
+    pending = ((numbers, hit - covered) for numbers, hit in blocks(source, targets, tree=tree) if hit - covered)
     with httpx.Client(transport=transport, trust_env=False) as client:
         for index, (numbers, hit) in enumerate(pending):
             remaining = deadline - monotonic()
@@ -272,7 +275,19 @@ def ai_review(source, changed, transport=None, *, deadline=None, rule_lines=(), 
                 if reason:
                     reject(reason)
                     continue
-                result["findings"].append(issue.model_dump())
+                finding = issue.model_dump()
+                check, value = check_example(tree, issue.line, issue.test)
+                if check == "same_result":
+                    reject(check)
+                    continue
+                if check == "conflict":
+                    finding["test"] = (
+                        f"AI test withheld. For the suggested input, the return expression "
+                        f"gives {value!r}. Verify the requirement and diagnosis manually."
+                    )
+                if check:
+                    finding["prediction_check"] = check
+                result["findings"].append(finding)
                 seen.add((issue.line, issue.evidence.strip()))
             if items and malformed == len(items):
                 fail("invalid model output")

@@ -57,8 +57,8 @@ def square(number):
         self.assertEqual(result["failed_blocks"], 0)
         self.assertEqual(result["rejected"], 0)
         self.assertEqual(result["findings"], [
-            dict(area, test="Input: length=5, width=3 Expected: 15 Actual: 8"),
-            dict(discount, test="Input: 100 Expected: 80 Actual: 20"),
+            dict(area, prediction_check="consistent", test="Input: length=5, width=3 Expected: 15 Actual: 8"),
+            dict(discount, prediction_check="consistent", test="Input: 100 Expected: 80 Actual: 20"),
         ])
 
     def test_test_line_breaks_do_not_relax_quote_checks(self):

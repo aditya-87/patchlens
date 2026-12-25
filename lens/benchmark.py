@@ -17,6 +17,7 @@ def measure(cases, *, scan=False, combined=False, details=False, transport=None)
     scan = scan or combined
     reasons = Counter()
     statuses = Counter()
+    predictions = Counter()
     counts = Counter(tp=0, fp=0, fn=0, clean_cases_with_alerts=0, rejected=0, incomplete=0)
     missed = []
     times = []
@@ -36,6 +37,7 @@ def measure(cases, *, scan=False, combined=False, details=False, transport=None)
                 "ready", "covered by rules", "compared locally", "no changes"
             })
             findings = result["findings"]
+            predictions.update(f.get("prediction_check", "unchecked") for f in findings)
             expected = Counter(line for line, _ in case["expected"])
             actual = Counter(item["line"] for item in findings)
             if combined:
@@ -72,7 +74,7 @@ def measure(cases, *, scan=False, combined=False, details=False, transport=None)
     }
     if scan:
         output.update(mode="combined" if combined else "ai", statuses=dict(statuses),
-                      rejected_by_reason=dict(reasons))
+                      rejected_by_reason=dict(reasons), prediction_checks=dict(predictions))
     if details:
         output["details"] = rows
     return output

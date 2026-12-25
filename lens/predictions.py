@@ -1,0 +1,106 @@
+"""Cross-check simple model examples against a bounded subset of Python expressions."""
+import ast
+import math
+import operator
+import re
+
+# Only fully labeled, scalar examples. Do not infer intent from arbitrary prose.
+_VALUE = r"(?:True|False|None|[+-]?[0-9]{1,16}(?:\.[0-9]{1,16})?)"
+_PAIR = re.compile(
+    rf"\bexpected(?: output| result)?:\s*({_VALUE})[,; #]+"
+    rf"(?:actual|predicted|got)(?: output| result)?:\s*({_VALUE})\.?$", re.I
+)
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+        ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod}
+_COMPARE = {ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt,
+            ast.Gt: operator.gt, ast.LtE: operator.le, ast.GtE: operator.ge}
+
+
+def bounded(value):
+    if type(value) is bool:
+        return value
+    if type(value) in (int, float) and abs(value) <= 10**15 and math.isfinite(value):
+        return value
+    raise ValueError
+
+
+def literal(node):
+    if isinstance(node, ast.Constant):
+        return bounded(node.value)
+    if (isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub))
+            and isinstance(node.operand, ast.Constant)):
+        value = bounded(node.operand.value)
+        return -value if isinstance(node.op, ast.USub) else +value
+    raise ValueError
+
+
+def calculate(node, values, depth=0):
+    if depth > 12:
+        raise ValueError
+
+    def part(child):
+        return calculate(child, values, depth + 1)
+
+    if isinstance(node, ast.Name):
+        return values[node.id]
+    if isinstance(node, ast.BinOp):
+        return bounded(_OPS[type(node.op)](part(node.left), part(node.right)))
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        return _COMPARE[type(node.ops[0])](part(node.left), part(node.comparators[0]))
+    if isinstance(node, ast.BoolOp):
+        for child in node.values:
+            value = part(child)
+            if bool(value) == isinstance(node.op, ast.Or):
+                break
+        return value
+    return literal(node)
+
+
+def predict(tree, line, example):
+    """Match a single return expression and a concrete call or Input field."""
+    functions = [fn for fn in tree.body if isinstance(fn, ast.FunctionDef)
+                 and fn.lineno <= line <= fn.end_lineno]
+    if len(functions) != 1:
+        raise ValueError
+    fn = functions[0]
+    body = fn.body[1:] if ast.get_docstring(fn) is not None else fn.body
+    args = fn.args
+    if (fn.decorator_list or len(body) != 1 or not isinstance(body[0], ast.Return)
+            or body[0].lineno != line or args.posonlyargs or args.vararg or args.kwarg
+            or args.kwonlyargs or args.defaults or not 1 <= len(args.args) <= 6):
+        raise ValueError
+    names = [arg.arg for arg in args.args]
+    if len(set(names)) != len(names):
+        raise ValueError
+    if example.lower().startswith("input:"):
+        example = fn.name + "(" + example[6:].strip() + ")"
+    call = ast.parse(example, mode="eval").body
+    if (not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name)
+            or call.func.id != fn.name or len(call.args) + len(call.keywords) != len(names)):
+        raise ValueError
+    values = {key: literal(arg) for key, arg in zip(names, call.args)}
+    for kw in call.keywords:
+        if kw.arg not in names or kw.arg in values:
+            raise ValueError
+        values[kw.arg] = literal(kw.value)
+    return calculate(body[0].value, values)
+
+
+def check_example(tree, line, text):
+    """Return a limited consistency result. The expected behavior remains unverified."""
+    match = _PAIR.search(text.strip())
+    if not match:
+        return None, None
+    expected, claimed = match.groups()
+    try:
+        prefix = text[:match.start()].rstrip(" ,;#")
+        actual = predict(tree, line, prefix)
+        predicted = literal(ast.parse(claimed, mode="eval").body)
+    except (ArithmeticError, KeyError, SyntaxError, ValueError, RecursionError):
+        actual = None
+    if actual is not None:
+        if (type(actual) is bool) != (type(predicted) is bool) or actual != predicted:
+            return "conflict", actual
+    if expected.lower() == claimed.lower():
+        return "same_result", None
+    return ("consistent" if actual is not None else None), actual

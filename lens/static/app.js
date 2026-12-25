@@ -189,6 +189,7 @@ const rejectionLabels = {
     rule_line: 'Line already flagged by a rule',
     outside_target: 'Line outside this block’s review targets',
     bad_quote: 'Missing, mismatched or insufficient quote',
+    style_only: 'Naming or documentation advice',
     same_result: 'Test gives identical expected and actual results',
     duplicate: 'Repeated line and quote',
     malformed: 'Invalid suggestion format'
@@ -227,7 +228,7 @@ function displaySuggestions(scan) {
         box.append(el('p',message,'empty'));
         return;
     }
-    box.append(el('p','Only the quoted location was checked. Verify each claim and test. Copied AI notes include code excerpts.','coverage'));
+    box.append(el('p','PatchLens checks quotes and some numeric examples. Verify every claim and test. Copied AI notes include code excerpts.','coverage'));
     for (const item of scan.findings) {
         card(item.line,'ai','Unverified · '+item.severity,item.problem,'Evidence · '+item.evidence,
              {suggestion:true,test:item.test});
