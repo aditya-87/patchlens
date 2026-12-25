@@ -74,3 +74,7 @@ The first command keeps the original 40 development edits and scans all changed 
 The [logic set](../examples/logic_diffs.json) pairs ten incorrect implementations with ten correct ones. Each changes only the return expression under a written requirement. These are development examples. Keep the reserved split separate. A line match alone does not verify the explanation or test. Check both against the contract and record any incorrect predictions. The runner never executes submitted examples.
 
 The AI benchmark records prediction_checks for accepted model suggestions. A consistent result matches the return expression on one input. A conflict means PatchLens withheld the model test. Unchecked examples lack a supported calculation. Review each explanation separately because these counts cannot measure whether a requirement is correct.
+
+## Additional paired examples
+
+Run `.venv/bin/python -m lens.benchmark --split challenge --ai --model qwen2.5-coder:7b --details` for six new buggy edits and six clean controls. Check the [examples](../examples/challenge_diffs.json) manually. They exercise indexing, unpacking, decimal parsing, thresholds, unit conversion and clamping. The development and holdout splits are unchanged. These twelve examples are synthetic and will become regression examples once used for tuning.

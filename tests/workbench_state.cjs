@@ -50,3 +50,13 @@ test('a failed request clears the previous scan and a retry restores it', async 
     assert.equal(ui.ruleView.textContent, 'Rules · 2');
     assert.equal(ui.copy.disabled, false);
 });
+
+test('prediction labels separate calculation checks from diagnosis', () => {
+    const js = asset('app.js');
+    const start = js.indexOf('function predictionLabel(');
+    const end = js.indexOf('function card(', start);
+    const label = vm.runInNewContext(js.slice(start, end)+'\npredictionLabel');
+    assert.match(label('consistent'), /one local calculation/);
+    assert.match(label('conflict'), /conflicts/);
+    assert.equal(label(undefined), 'Output not checked');
+});

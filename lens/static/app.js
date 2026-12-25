@@ -107,6 +107,11 @@ function explanationLabel(note) {
     return note.observation_source === 'ai_selected'
         ? 'Selected by local AI from rule explanations' : 'Local AI · Verify manually';
 }
+function predictionLabel(status) {
+    if (status === 'consistent') return 'Predicted output matches one local calculation';
+    if (status === 'conflict') return 'Predicted output conflicts with the code';
+    return 'Output not checked';
+}
 function card(line, severity, code, title, fix, note) {
     const node = el('button','','card');
     const tag = el('div','','tag');
@@ -114,7 +119,8 @@ function card(line, severity, code, title, fix, note) {
                el('strong',code), el('em','Line '+line+' ↗'));
     node.append(tag,el('b',title),el('p',fix));
     if (severity==='ai' && note?.suggestion) {
-        const hint = el('p','Test idea · '+note.test);
+        node.append(el('p',predictionLabel(note.check),'coverage'));
+        const hint = el('p',(note.check === 'conflict' ? '' : 'Test idea · ')+note.test);
         node.append(hint);
     } else if (!note && rules[code]) {
         const section = el('div','','explanation');
@@ -189,6 +195,9 @@ const rejectionLabels = {
     rule_line: 'Line already flagged by a rule',
     outside_target: 'Line outside this block’s review targets',
     bad_quote: 'Missing, mismatched or insufficient quote',
+    valid_index: 'Literal index is within the sequence',
+    valid_decimal: 'Valid base-10 integer string',
+    valid_unpack: 'Sequence length fits the unpacking targets',
     style_only: 'Naming or documentation advice',
     same_result: 'Test gives identical expected and actual results',
     duplicate: 'Repeated line and quote',
@@ -231,7 +240,7 @@ function displaySuggestions(scan) {
     box.append(el('p','PatchLens checks quotes and some numeric examples. Verify every claim and test. Copied AI notes include code excerpts.','coverage'));
     for (const item of scan.findings) {
         card(item.line,'ai','Unverified · '+item.severity,item.problem,'Evidence · '+item.evidence,
-             {suggestion:true,test:item.test});
+             {suggestion:true,test:item.test,check:item.prediction_check});
     }
 }
 function showView(scan, showAI) {
@@ -382,7 +391,8 @@ $('copyAI').onclick = async () => {
     for (const item of scan.findings) {
         rows.push('- L'+item.line+' · '+item.severity+' · '+codeSpan(item.problem),
                   '  - Evidence · '+codeSpan(item.evidence),
-                  '  - Test idea · '+codeSpan(item.test));
+                  '  - '+predictionLabel(item.prediction_check),
+                  (item.prediction_check === 'conflict' ? '  - ' : '  - Test idea · ')+codeSpan(item.test));
     }
     await copyRows($('copyAI'),rows,'Copy AI notes');
 };

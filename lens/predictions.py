@@ -47,6 +47,8 @@ def calculate(node, values, depth=0):
         return bounded(_OPS[type(node.op)](part(node.left), part(node.right)))
     if isinstance(node, ast.Compare) and len(node.ops) == 1:
         return _COMPARE[type(node.ops[0])](part(node.left), part(node.comparators[0]))
+    if isinstance(node, ast.IfExp):
+        return part(node.body if part(node.test) else node.orelse)
     if isinstance(node, ast.BoolOp):
         for child in node.values:
             value = part(child)
@@ -56,8 +58,24 @@ def calculate(node, values, depth=0):
     return literal(node)
 
 
+def branch_result(body, values, depth=0):
+    """Follow only a bounded path of if/elif/else and early returns."""
+    if depth > 6 or len(body) > 12:
+        raise ValueError
+    for stmt in body:
+        if isinstance(stmt, ast.Return):
+            return calculate(stmt.value, values)
+        if not isinstance(stmt, ast.If):
+            raise ValueError
+        path = stmt.body if calculate(stmt.test, values) else stmt.orelse
+        result = branch_result(path, values, depth + 1)
+        if result is not None:
+            return result
+    return None
+
+
 def predict(tree, line, example):
-    """Match a single return expression and a concrete call or Input field."""
+    """Match simple returns and a concrete call or Input field."""
     functions = [fn for fn in tree.body if isinstance(fn, ast.FunctionDef)
                  and fn.lineno <= line <= fn.end_lineno]
     if len(functions) != 1:
@@ -65,8 +83,9 @@ def predict(tree, line, example):
     fn = functions[0]
     body = fn.body[1:] if ast.get_docstring(fn) is not None else fn.body
     args = fn.args
-    if (fn.decorator_list or len(body) != 1 or not isinstance(body[0], ast.Return)
-            or body[0].lineno != line or args.posonlyargs or args.vararg or args.kwarg
+    if (fn.decorator_list or not body or line < body[0].lineno
+            or any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in ast.walk(fn))
+            or args.posonlyargs or args.vararg or args.kwarg
             or args.kwonlyargs or args.defaults or not 1 <= len(args.args) <= 6):
         raise ValueError
     names = [arg.arg for arg in args.args]
@@ -83,7 +102,10 @@ def predict(tree, line, example):
         if kw.arg not in names or kw.arg in values:
             raise ValueError
         values[kw.arg] = literal(kw.value)
-    return calculate(body[0].value, values)
+    result = branch_result(body, values)
+    if result is None:
+        raise ValueError
+    return result
 
 
 def check_example(tree, line, text):

@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .assistant import BUDGET_SECONDS, URL, model_options
 from .boundaries import local_lines
 from .changes import review
+from .literal_checks import contradicted_error
 from .predictions import check_example
 from .rules import MAX_BYTES, MAX_LINES
 
@@ -271,7 +272,8 @@ def ai_review(source, changed, transport=None, *, deadline=None, rule_lines=(), 
                     malformed += 1
                     reject("malformed")
                     continue
-                reason = rejection_reason(issue, lines, hit, covered, seen)
+                reason = (rejection_reason(issue, lines, hit, covered, seen)
+                          or contradicted_error(tree, issue))
                 if reason:
                     reject(reason)
                     continue
