@@ -78,3 +78,9 @@ The AI benchmark records prediction_checks for accepted model suggestions. A con
 ## Additional paired examples
 
 Run `.venv/bin/python -m lens.benchmark --split challenge --ai --model qwen2.5-coder:7b --details` for six new buggy edits and six clean controls. Check the [examples](../examples/challenge_diffs.json) manually. They exercise indexing, unpacking, decimal parsing, thresholds, unit conversion and clamping. The development and holdout splits are unchanged. These twelve examples are synthetic and will become regression examples once used for tuning.
+
+## Testing new examples
+
+Run `.venv/bin/python -m lens.benchmark --split transfer --ai --model qwen2.5-coder:7b --details` to review [eight buggy edits and eight clean controls](../examples/transfer_diffs.json). Report these synthetic examples separately from the challenge and development results. Keep the original holdout separate.
+
+In `prediction_checks`, `local_exception` means a local check replaced the test with an inferred exception. With `no_difference`, the proposed input gives the expected result and the scanner withholds the example. Neither label validates the diagnosis. Inspect `check_requirement` in individual findings for reminders about possible assumptions. Compare fresh model runs separately from replays of saved findings, which only exercise filtering and formatting.

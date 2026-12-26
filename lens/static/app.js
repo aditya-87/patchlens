@@ -107,9 +107,12 @@ function explanationLabel(note) {
     return note.observation_source === 'ai_selected'
         ? 'Selected by local AI from rule explanations' : 'Local AI · Verify manually';
 }
+const requirementWarning = 'Check the assumed requirement. No enclosing function or module docstring was found.';
 function predictionLabel(status) {
     if (status === 'consistent') return 'Predicted output matches one local calculation';
     if (status === 'conflict') return 'Predicted output conflicts with the code';
+    if (status === 'local_exception') return 'Exception inferred from literal code';
+    if (status === 'no_difference') return 'Example does not demonstrate a failure';
     return 'Output not checked';
 }
 function card(line, severity, code, title, fix, note) {
@@ -120,7 +123,8 @@ function card(line, severity, code, title, fix, note) {
     node.append(tag,el('b',title),el('p',fix));
     if (severity==='ai' && note?.suggestion) {
         node.append(el('p',predictionLabel(note.check),'coverage'));
-        const hint = el('p',(note.check === 'conflict' ? '' : 'Test idea · ')+note.test);
+        if (note.requirement) node.append(el('p',requirementWarning));
+        const hint = el('p',(['conflict','no_difference','local_exception'].includes(note.check) ? '' : 'Test idea · ')+note.test);
         node.append(hint);
     } else if (!note && rules[code]) {
         const section = el('div','','explanation');
@@ -240,7 +244,7 @@ function displaySuggestions(scan) {
     box.append(el('p','PatchLens checks quotes and some numeric examples. Verify every claim and test. Copied AI notes include code excerpts.','coverage'));
     for (const item of scan.findings) {
         card(item.line,'ai','Unverified · '+item.severity,item.problem,'Evidence · '+item.evidence,
-             {suggestion:true,test:item.test,check:item.prediction_check});
+             {suggestion:true,test:item.test,check:item.prediction_check,requirement:item.check_requirement});
     }
 }
 function showView(scan, showAI) {
@@ -392,7 +396,8 @@ $('copyAI').onclick = async () => {
         rows.push('- L'+item.line+' · '+item.severity+' · '+codeSpan(item.problem),
                   '  - Evidence · '+codeSpan(item.evidence),
                   '  - '+predictionLabel(item.prediction_check),
-                  (item.prediction_check === 'conflict' ? '  - ' : '  - Test idea · ')+codeSpan(item.test));
+                  (['conflict','no_difference','local_exception'].includes(item.prediction_check) ? '  - ' : '  - Test idea · ')+codeSpan(item.test));
+        if (item.check_requirement) rows.push('  - '+requirementWarning);
     }
     await copyRows($('copyAI'),rows,'Copy AI notes');
 };

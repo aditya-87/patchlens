@@ -1,4 +1,4 @@
-"""Disprove narrowly specified errors on isolated literal assignments."""
+"""Classify supported literal operations without running submitted code."""
 import ast
 import re
 
@@ -19,23 +19,26 @@ def _in_bounds(node):
     if isinstance(index, ast.UnaryOp) and isinstance(index.op, (ast.USub, ast.UAdd)):
         sign = -1 if isinstance(index.op, ast.USub) else 1
         index = index.operand
-    return (size is not None and isinstance(index, ast.Constant)
-            and type(index.value) is int and -size <= sign * index.value < size)
+    if size is None or not isinstance(index, ast.Constant) or type(index.value) is not int:
+        return None
+    return -size <= sign * index.value < size
 
 
 def _fits(target, value):
     size = _length(value)
     if size is None or not isinstance(target, (ast.Tuple, ast.List)):
-        return False
+        return None
     stars = 0
     for part in target.elts:
         if isinstance(part, ast.Starred):
             stars += 1
             part = part.value
         if not isinstance(part, ast.Name):
-            return False
+            return None
+    if stars > 1:
+        return None
     if stars:
-        return stars == 1 and size >= len(target.elts) - 1
+        return size >= len(target.elts) - 1
     return size == len(target.elts)
 
 
@@ -43,16 +46,16 @@ def _decimal(tree, call):
     # Only a direct, unshadowed conversion. Avoid guessing about other module code.
     if (len(tree.body) != 1 or not isinstance(call.func, ast.Name)
             or call.func.id != "int" or call.keywords or len(call.args) != 1):
-        return False
+        return None
     arg = call.args[0]
     if not isinstance(arg, ast.Constant) or type(arg.value) is not str:
-        return False
-    return len(arg.value) <= 64 and bool(re.fullmatch(r"[+-]?[0-9](?:_?[0-9])*", arg.value.strip(" \t\r\n")))
+        return None
+    if len(arg.value) > 64 or not arg.value.isascii():
+        return None
+    return bool(re.fullmatch(r"[+-]?[0-9](?:_?[0-9])*", arg.value.strip(" \t\r\n\v\f")))
 
 
-def contradicted_error(tree, issue):
-    """Filter only single-error claims. Leave unrelated diagnoses untouched."""
-    line = issue.line
+def assignment(tree, line):
     matches = [s for s in tree.body if s.lineno <= line <= s.end_lineno]
     if len(matches) != 1:
         return None
@@ -60,19 +63,37 @@ def contradicted_error(tree, issue):
     if (not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1
             or stmt.lineno != stmt.end_lineno):
         return None
+    return stmt
+
+
+def check_literal(tree, issue):
+    """Return (rejection reason, local exception note) for an isolated operation."""
+    stmt = assignment(tree, issue.line)
+    if stmt is None:
+        return None, None
     target, value = stmt.targets[0], stmt.value
     claim = issue.problem.strip().lower().rstrip(".")
-    if claim in {"unpacking error", "too many values to unpack", "not enough values to unpack"}:
-        if _fits(target, value):
-            return "valid_unpack"
+    if isinstance(target, (ast.List, ast.Tuple)):
+        fits = _fits(target, value)
+        if fits is False:
+            return None, "ValueError because the sequence length cannot satisfy the unpacking targets"
+        if fits and re.fullmatch(
+                r"(?:valueerror: )?(?:unpacking error|(?:too many|not enough) values to unpack)"
+                r"(?: \(expected (?:at least )?[0-9]+(?:, got [0-9]+)?\))?", claim):
+            return "valid_unpack", None
     if not isinstance(target, ast.Name):
-        return None
-    if isinstance(value, ast.Subscript) and re.fullmatch(
-            r"(?:indexerror: )?(?:list |tuple |string )?index out of range", claim):
-        if _in_bounds(value):
-            return "valid_index"
-    if isinstance(value, ast.Call) and _decimal(tree, value):
-        if claim in {"invalid literal for int() with base 10: " + repr(value.args[0].value),
-                     "invalid literal for int() with base 10"}:
-            return "valid_decimal"
-    return None
+        return None, None
+    if isinstance(value, ast.Subscript):
+        fits = _in_bounds(value)
+        if fits is False:
+            return None, "IndexError because the index is outside the literal sequence"
+        if fits and re.fullmatch(r"(?:indexerror: )?(?:list |tuple |string )?index out of range", claim):
+            return "valid_index", None
+    if isinstance(value, ast.Call):
+        valid = _decimal(tree, value)
+        if valid is False:
+            return None, "ValueError because the string is invalid for the built-in base-10 int conversion"
+        if valid and claim in {"invalid literal for int() with base 10: " + repr(value.args[0].value),
+                               "invalid literal for int() with base 10"}:
+            return "valid_decimal", None
+    return None, None

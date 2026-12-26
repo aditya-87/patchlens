@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .assistant import BUDGET_SECONDS, URL, model_options
 from .boundaries import local_lines
 from .changes import review
-from .literal_checks import contradicted_error
+from .literal_checks import check_literal
 from .predictions import check_example
 from .rules import MAX_BYTES, MAX_LINES
 
@@ -29,6 +29,9 @@ PROMPT = (
     "Trace a small example. For predicates check both outcomes, and for cutoffs check below, "
     "at and above equality. Check that the predicted result really follows from the code. "
     "Do not invent requirements, output types or fallback values. "
+    "Do not infer policy from names alone. If a result is valid Python but seems unintended, "
+    "identify the explicit requirement that it violates or omit the suggestion. "
+    "Use a test input that distinguishes the two outcomes. For exceptions name the error. "
     "Report only a demonstrable failure or a contradiction with a stated requirement. "
     "Quote the exact faulty expression on its numbered line without the number. "
     "Never relocate an issue to a header or adjacent line. Explain which operation causes "
@@ -168,7 +171,7 @@ def blocks(source, changed, *, tree=None):
 
 # Exclude a few unambiguous style-only claims from the correctness preview.
 _STYLE = re.compile(
-    r"^the function (?:name [^ ]+ is not descriptive|(?:definition |\S+ )?"
+    r"^the function (?:name [^ ]+ is (?:not descriptive|too generic|ambiguous)|(?:definition |\S+ )?"
     r"(?:does not have|is missing) a docstring)\b", re.I
 )
 
@@ -188,6 +191,18 @@ def rejection_reason(issue, lines, hit, covered, seen):
     if (issue.line, quote.strip()) in seen:
         return "duplicate"
     return None
+
+
+def needs_requirement(tree, issue):
+    """Surface policy assumptions without discarding potentially useful leads."""
+    if not re.search(r"\b(should|must|supposed to|recommended|intended|expected behavior)\b",
+                     issue.problem, re.I):
+        return False
+    for node in ast.walk(tree):
+        if (isinstance(node, FUNCTIONS) and node.lineno <= issue.line <= node.end_lineno
+                and ast.get_docstring(node, clean=False)):
+            return False
+    return not ast.get_docstring(tree, clean=False)
 
 
 def validate_text(source):
@@ -272,13 +287,26 @@ def ai_review(source, changed, transport=None, *, deadline=None, rule_lines=(), 
                     malformed += 1
                     reject("malformed")
                     continue
-                reason = (rejection_reason(issue, lines, hit, covered, seen)
-                          or contradicted_error(tree, issue))
+                reason = rejection_reason(issue, lines, hit, covered, seen)
+                if not reason:
+                    reason, exception = check_literal(tree, issue)
                 if reason:
                     reject(reason)
                     continue
                 finding = issue.model_dump()
-                check, value = check_example(tree, issue.line, issue.test)
+                if exception:
+                    check = "local_exception"
+                    finding["test"] = (
+                        f"Local check replaces the AI test. If reached, this assignment raises {exception}. "
+                        "Check how the caller should handle it."
+                    )
+                else:
+                    check, value = check_example(tree, issue.line, issue.test)
+                if check == "no_difference":
+                    finding["test"] = (
+                        "AI test withheld. The proposed input gives the expected result. "
+                        "Choose an input that distinguishes the two behaviors."
+                    )
                 if check == "same_result":
                     reject(check)
                     continue
@@ -289,6 +317,8 @@ def ai_review(source, changed, transport=None, *, deadline=None, rule_lines=(), 
                     )
                 if check:
                     finding["prediction_check"] = check
+                if not exception and needs_requirement(tree, issue):
+                    finding["check_requirement"] = True
                 result["findings"].append(finding)
                 seen.add((issue.line, issue.evidence.strip()))
             if items and malformed == len(items):

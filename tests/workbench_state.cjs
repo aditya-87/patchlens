@@ -58,5 +58,7 @@ test('prediction labels separate calculation checks from diagnosis', () => {
     const label = vm.runInNewContext(js.slice(start, end)+'\npredictionLabel');
     assert.match(label('consistent'), /one local calculation/);
     assert.match(label('conflict'), /conflicts/);
+    assert.match(label('local_exception'), /Exception inferred/);
+    assert.match(label('no_difference'), /does not demonstrate/);
     assert.equal(label(undefined), 'Output not checked');
 });

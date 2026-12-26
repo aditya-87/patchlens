@@ -7,8 +7,8 @@ import re
 # Only fully labeled, scalar examples. Do not infer intent from arbitrary prose.
 _VALUE = r"(?:True|False|None|[+-]?[0-9]{1,16}(?:\.[0-9]{1,16})?)"
 _PAIR = re.compile(
-    rf"\bexpected(?: output| result)?:\s*({_VALUE})[,; #]+"
-    rf"(?:actual|predicted|got)(?: output| result)?:\s*({_VALUE})\.?$", re.I
+    rf"\bexpected(?: output| result)?(?:\s*[:=]\s*|\s+)({_VALUE})[,; #]+"
+    rf"(?:actual|(?:different )?predicted|got)(?: output| result)?(?:\s*[:=]\s*|\s+)({_VALUE})\.?$", re.I
 )
 _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
         ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod}
@@ -115,7 +115,12 @@ def check_example(tree, line, text):
         return None, None
     expected, claimed = match.groups()
     try:
-        prefix = text[:match.start()].rstrip(" ,;#")
+        prefix = text.strip()[:match.start()].rstrip(" ,;#")
+        # A displayed assertion may repeat the predicted scalar before the labels.
+        if "==" in prefix:
+            left, _, right = prefix.rpartition("==")
+            if right.strip() in (expected, claimed):
+                prefix = left.strip()
         actual = predict(tree, line, prefix)
         predicted = literal(ast.parse(claimed, mode="eval").body)
     except (ArithmeticError, KeyError, SyntaxError, ValueError, RecursionError):
@@ -123,6 +128,17 @@ def check_example(tree, line, text):
     if actual is not None:
         if (type(actual) is bool) != (type(predicted) is bool) or actual != predicted:
             return "conflict", actual
+    # Keep a contract-based lead separate from an uninformative example.
+    if actual is not None:
+        try:
+            wanted = literal(ast.parse(expected, mode="eval").body)
+        except (ValueError, SyntaxError):
+            wanted = None
+        if (type(wanted) is bool) == (type(actual) is bool) and wanted == actual:
+            if any(isinstance(fn, ast.FunctionDef) and fn.lineno <= line <= fn.end_lineno
+                   and ast.get_docstring(fn, clean=False) for fn in tree.body):
+                return "no_difference", actual
+            return "same_result", None
     if expected.lower() == claimed.lower():
         return "same_result", None
     return ("consistent" if actual is not None else None), actual

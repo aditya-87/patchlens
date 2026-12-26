@@ -13,21 +13,29 @@ INT = "Invalid literal for int() with base 10"
 
 
 class LiteralChecks(TestCase):
-    def scan(self, source, problem, reason=None):
+    def scan(self, source, problem, reason=None, exception=None):
         line = len(source.splitlines())
         issue = dict(ITEM, line=line, evidence=source.splitlines()[-1], problem=problem)
         result = ai_review(source, [line], httpx.MockTransport(lambda req: reply(issue)))
-        self.assertEqual(result["findings"], [] if reason else [issue])
+        if exception:
+            self.assertEqual(len(result["findings"]), 1)
+            note = result["findings"][0]
+            self.assertEqual(note["prediction_check"], "local_exception")
+            self.assertIn(exception, note["test"])
+            self.assertEqual(note["problem"], issue["problem"])
+        else:
+            self.assertEqual(result["findings"], [] if reason else [issue])
         self.assertEqual(result["rejected_by_reason"], {reason: 1} if reason else {})
 
     def test_index_limits(self):
         for i in (-2, -1, 0, 1):
             self.scan(f"answer = ['a','b'][{i}]", INDEX, "valid_index")
         for i in (-3, 2):
-            self.scan(f"answer = ['a','b'][{i}]", INDEX)
+            self.scan(f"answer = ['a','b'][{i}]", INDEX, exception="IndexError")
 
     def test_index_ambiguous(self):
-        for text in ("a = values[0]", "a = [*unknown][0]", "a = [1][i]", "a = [][0]",
+        self.scan("a = [][0]", INDEX, exception="IndexError")
+        for text in ("a = values[0]", "a = [*unknown][0]", "a = [1][i]",
                      "a = [1][0]; b = [1][9]", "a = [other[4]][0]"):
             self.scan(text, INDEX)
 
@@ -37,11 +45,11 @@ class LiteralChecks(TestCase):
     def test_unpack_with_star(self):
         self.scan("x,y,*z = [1,2]", UNPACK, "valid_unpack")
         self.scan("first,*body,last = 'abc'", UNPACK, "valid_unpack")
-        self.scan("x,y,*z = [1]", UNPACK)
+        self.scan("x,y,*z = [1]", UNPACK, exception="ValueError")
 
     def test_unpack_plain(self):
         self.scan("x,y = 1,2", UNPACK, "valid_unpack")
-        self.scan("x,y,z = [1,2]", UNPACK)
+        self.scan("x,y,z = [1,2]", UNPACK, exception="ValueError")
         self.scan("x,(y,z) = [1,2]", UNPACK)
         self.scan("x,y = [*items]", UNPACK)
 
@@ -51,7 +59,7 @@ class LiteralChecks(TestCase):
 
     def test_invalid_decimal(self):
         for value in ("1.6", "1__600", "2_", "0x20", "", "++3"):
-            self.scan(f"n = int({value!r})", INT)
+            self.scan(f"n = int({value!r})", INT, exception="ValueError")
 
     def test_conversion_unknown(self):
         for text in ("int = convert\nx = int('5')", "n = int('3', 2)", "n = int(x)"):
