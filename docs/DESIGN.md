@@ -162,3 +162,9 @@ Run these checks from the repository root with the project environment installed
 ```
 
 The pipeline simulation uses a fake GitHub client and a temporary database. [Recorded results](RESULTS.md) cover the separate live PR exercise and local benchmark. The [container guide](CONTAINER.md) explains how to check startup independently.
+
+### Checking claims against simple functions
+
+After validating the line and quote, the scanner can filter three narrow kinds of model claims. It recognizes a direct integer or float conversion with an explicit ValueError handler returning a constant, a first numeric branch claimed to be blocked by a later or nonexistent earlier check, and an integer assignment described as an increment on an ordinary dictionary. The workbench lists these rejection reasons separately.
+
+These heuristics assume standard built-ins, ordinary dictionaries and unrestricted numeric inputs for comparisons. They apply to isolated, undecorated functions with simple parameters. A custom mapping, a domain restriction, or a mixed claim could invalidate the inference. Unrecognized wording can pass through. The scanner never imports or calls the submitted functions. Filtering a claim does not certify the surrounding function.

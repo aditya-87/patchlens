@@ -84,3 +84,21 @@ Run `.venv/bin/python -m lens.benchmark --split challenge --ai --model qwen2.5-c
 Run `.venv/bin/python -m lens.benchmark --split transfer --ai --model qwen2.5-coder:7b --details` to review [eight buggy edits and eight clean controls](../examples/transfer_diffs.json). Report these synthetic examples separately from the challenge and development results. Keep the original holdout separate.
 
 In `prediction_checks`, `local_exception` means a local check replaced the test with an inferred exception. With `no_difference`, the proposed input gives the expected result and the scanner withholds the example. Neither label validates the diagnosis. Inspect `check_requirement` in individual findings for reminders about possible assumptions. Compare fresh model runs separately from replays of saved findings, which only exercise filtering and formatting.
+
+## Incremental AI results
+
+Run the following from the project directory with Ollama available.
+
+```sh
+.venv/bin/python -m lens.benchmark --combined --split contrast --model qwen2.5-coder:7b --details
+```
+
+The [contrast set](../examples/contrast_diffs.json) contains eight buggy edits and their eight clean counterparts. It includes arithmetic contracts, predicates, exception handling and two cases covered by existing rules. Compare against the development split separately. These small hand-written sets do not estimate accuracy on arbitrary repositories. Once used for tuning, treat the contrast set as regression coverage. The original holdout stays separate.
+
+In combined mode, the contribution object gives rules first credit for each expected line occurrence. AI earns credit only for remaining matches. Duplicate or unexpected findings count as extras for the engine that reported them. The same breakdown appears on each detail row.
+
+- rule_matches + ai_added_matches = tp
+- rule_extras + ai_extras = fp
+- missed = fn
+
+A line match can carry an incorrect explanation or expected value. Inspect the actual diagnostic, test and clean controls before assessing usefulness. Results with incomplete scans require a retry. Offline replay of previously accepted suggestions only measures filtering of those suggestions.

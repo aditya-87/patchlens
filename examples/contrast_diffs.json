@@ -1,0 +1,154 @@
+[
+  {
+    "id": "overtime-bug",
+    "split": "contrast",
+    "before": "def overtime(hours):\n    \"\"\"Return hours worked beyond 40, or zero if there are none.\"\"\"\n    pass",
+    "source": "def overtime(hours):\n    \"\"\"Return hours worked beyond 40, or zero if there are none.\"\"\"\n    return hours if hours > 40 else 0",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "overtime-clean",
+    "split": "contrast",
+    "before": "def overtime(hours):\n    \"\"\"Return hours worked beyond 40, or zero if there are none.\"\"\"\n    pass",
+    "source": "def overtime(hours):\n    \"\"\"Return hours worked beyond 40, or zero if there are none.\"\"\"\n    return hours - 40 if hours > 40 else 0",
+    "expected": []
+  },
+  {
+    "id": "deposit-bug",
+    "split": "contrast",
+    "before": "def balance(total, paid):\n    \"\"\"Return the unpaid amount, even when negative.\"\"\"\n    pass",
+    "source": "def balance(total, paid):\n    \"\"\"Return the unpaid amount, even when negative.\"\"\"\n    return paid - total",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "deposit-clean",
+    "split": "contrast",
+    "before": "def balance(total, paid):\n    \"\"\"Return the unpaid amount, even when negative.\"\"\"\n    pass",
+    "source": "def balance(total, paid):\n    \"\"\"Return the unpaid amount, even when negative.\"\"\"\n    return total - paid",
+    "expected": []
+  },
+  {
+    "id": "period-bug",
+    "split": "contrast",
+    "before": "def weekend(day):\n    \"\"\"For ISO weekday numbers 1 through 7 return True for Saturday and Sunday.\"\"\"\n    pass",
+    "source": "def weekend(day):\n    \"\"\"For ISO weekday numbers 1 through 7 return True for Saturday and Sunday.\"\"\"\n    return day == 7",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "period-clean",
+    "split": "contrast",
+    "before": "def weekend(day):\n    \"\"\"For ISO weekday numbers 1 through 7 return True for Saturday and Sunday.\"\"\"\n    pass",
+    "source": "def weekend(day):\n    \"\"\"For ISO weekday numbers 1 through 7 return True for Saturday and Sunday.\"\"\"\n    return day >= 6",
+    "expected": []
+  },
+  {
+    "id": "average-bug",
+    "split": "contrast",
+    "before": "def midpoint(lo, hi):\n    \"\"\"Return the midpoint of two numbers.\"\"\"\n    pass",
+    "source": "def midpoint(lo, hi):\n    \"\"\"Return the midpoint of two numbers.\"\"\"\n    return lo + hi / 2",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "average-clean",
+    "split": "contrast",
+    "before": "def midpoint(lo, hi):\n    \"\"\"Return the midpoint of two numbers.\"\"\"\n    pass",
+    "source": "def midpoint(lo, hi):\n    \"\"\"Return the midpoint of two numbers.\"\"\"\n    return (lo + hi) / 2",
+    "expected": []
+  },
+  {
+    "id": "bins-bug",
+    "split": "contrast",
+    "before": "def split(n):\n    \"\"\"Return the number of items left after making groups of six.\"\"\"\n    pass",
+    "source": "def split(n):\n    \"\"\"Return the number of items left after making groups of six.\"\"\"\n    return n // 6",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "bins-clean",
+    "split": "contrast",
+    "before": "def split(n):\n    \"\"\"Return the number of items left after making groups of six.\"\"\"\n    pass",
+    "source": "def split(n):\n    \"\"\"Return the number of items left after making groups of six.\"\"\"\n    return n % 6",
+    "expected": []
+  },
+  {
+    "id": "value-bug",
+    "split": "contrast",
+    "before": "def read(s):\n    \"\"\"Convert a decimal string to an integer, returning zero for invalid text.\"\"\"\n    try: return int(s)\n    except ValueError: return None",
+    "source": "def read(s):\n    \"\"\"Convert a decimal string to an integer, returning zero for invalid text.\"\"\"\n    try: return int(s)\n    except TypeError: return 0",
+    "expected": [
+      [
+        4,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "value-clean",
+    "split": "contrast",
+    "before": "def read(s):\n    \"\"\"Convert a decimal string to an integer, returning zero for invalid text.\"\"\"\n    try: return int(s)\n    except ValueError: return None",
+    "source": "def read(s):\n    \"\"\"Convert a decimal string to an integer, returning zero for invalid text.\"\"\"\n    try: return int(s)\n    except ValueError: return 0",
+    "expected": []
+  },
+  {
+    "id": "position-bug",
+    "split": "contrast",
+    "before": "answer = None",
+    "source": "answer = (\"A\", \"B\")[-3]",
+    "expected": [
+      [
+        1,
+        "PL106"
+      ]
+    ]
+  },
+  {
+    "id": "position-clean",
+    "split": "contrast",
+    "before": "answer = None",
+    "source": "answer = (\"A\", \"B\")[-1]",
+    "expected": []
+  },
+  {
+    "id": "ratio-bug",
+    "split": "contrast",
+    "before": "def scale(n):\n    pass",
+    "source": "def scale(n):\n    return n / 0",
+    "expected": [
+      [
+        2,
+        "PL103"
+      ]
+    ]
+  },
+  {
+    "id": "ratio-clean",
+    "split": "contrast",
+    "before": "def scale(n):\n    pass",
+    "source": "def scale(n):\n    return n / 100",
+    "expected": []
+  }
+]

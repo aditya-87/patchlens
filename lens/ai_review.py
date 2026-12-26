@@ -15,6 +15,7 @@ from .assistant import BUDGET_SECONDS, URL, model_options
 from .boundaries import local_lines
 from .changes import review
 from .literal_checks import check_literal
+from .claim_checks import contradicted_claim
 from .predictions import check_example
 from .rules import MAX_BYTES, MAX_LINES
 
@@ -290,6 +291,8 @@ def ai_review(source, changed, transport=None, *, deadline=None, rule_lines=(), 
                 reason = rejection_reason(issue, lines, hit, covered, seen)
                 if not reason:
                     reason, exception = check_literal(tree, issue)
+                    if not reason and not exception:
+                        reason = contradicted_claim(tree, issue)
                 if reason:
                     reject(reason)
                     continue

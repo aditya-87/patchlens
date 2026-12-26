@@ -13,8 +13,18 @@ from .changes import review
 from .boundaries import local_lines
 
 
+def contribution(expected, rule_lines, ai_lines):
+    """Credit rules first, counting each expected occurrence at most once."""
+    matched = expected & rule_lines
+    extra = (expected - matched) & ai_lines
+    return dict(rule_matches=sum(matched.values()), rule_extras=sum((rule_lines - matched).values()),
+                ai_added_matches=sum(extra.values()), ai_extras=sum((ai_lines - extra).values()),
+                missed=sum((expected - matched - extra).values()))
+
+
 def measure(cases, *, scan=False, combined=False, details=False, transport=None):
     scan = scan or combined
+    by_engine = Counter()
     reasons = Counter()
     statuses = Counter()
     predictions = Counter()
@@ -41,7 +51,10 @@ def measure(cases, *, scan=False, combined=False, details=False, transport=None)
             expected = Counter(line for line, _ in case["expected"])
             actual = Counter(item["line"] for item in findings)
             if combined:
-                actual.update(item["line"] for item in rules)
+                rule_lines = Counter(item["line"] for item in rules)
+                credit = contribution(expected, rule_lines, actual)
+                by_engine.update(credit)
+                actual.update(rule_lines)
         else:
             findings = report["findings"]
             expected = Counter(tuple(pair) for pair in case["expected"])
@@ -60,6 +73,7 @@ def measure(cases, *, scan=False, combined=False, details=False, transport=None)
                 row["rejected_by_reason"] = result["rejected_by_reason"]
                 if combined:
                     row["rule_findings"] = rules
+                    row["contribution"] = credit
                     row["comparison_lines"] = sorted(local_lines(report))
             rows.append(row)
 
@@ -77,12 +91,15 @@ def measure(cases, *, scan=False, combined=False, details=False, transport=None)
                       rejected_by_reason=dict(reasons), prediction_checks=dict(predictions))
     if details:
         output["details"] = rows
+    if combined:
+        output["contribution"] = dict(by_engine)
     return output
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--split", choices=["development", "holdout", "mistakes", "logic", "challenge", "transfer"], default="development")
+    splits = ("development", "holdout", "mistakes", "logic", "challenge", "transfer", "contrast")
+    parser.add_argument("--split", choices=splits, default="development")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--combined", action="store_true", help="Score rules and workbench AI by line.")
     modes.add_argument("--ai", action="store_true", help="Score AI discovery by line. Uses local Ollama.")
@@ -93,8 +110,8 @@ def main():
         if not (args.ai or args.combined):
             parser.error("--model requires --ai or --combined")
         os.environ["PATCHLENS_MODEL"] = args.model
-    filename = {"transfer": "transfer_diffs.json", "challenge": "challenge_diffs.json", "mistakes": "mistake_diffs.json", "logic": "logic_diffs.json"}.get(
-        args.split, "diffs.json")
+    filename = {"development": "diffs.json", "holdout": "diffs.json",
+                "mistakes": "mistake_diffs.json"}.get(args.split, f"{args.split}_diffs.json")
     cases = json.loads((Path("examples") / filename).read_text(encoding="utf-8"))
     batch = [case for case in cases if case["split"] == args.split]
     result = measure(batch, scan=args.ai, combined=args.combined, details=args.details)
