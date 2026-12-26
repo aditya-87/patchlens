@@ -5,6 +5,7 @@ import re
 
 from .boundaries import boundary_changes, integer_probes
 from .rules import inspect_source
+from .contracts import disagreements
 
 
 def added_lines(patch: str) -> set[int]:
@@ -52,4 +53,7 @@ def review(source, before=None, changed=None, *, check_names=False, package=Fals
         probes = integer_probes(source)
         if probes:
             report["probes"] = probes
+    contracts = disagreements(source, changed)
+    if contracts:
+        report["contracts"] = contracts
     return report

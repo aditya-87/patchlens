@@ -106,6 +106,21 @@ def contradicted_claim(tree, issue):
     if not body:
         return None
     claim = issue.problem.strip().lower()
+    # A bare "integer division" label is misleading for true division.
+    # Keep mixed operations and more detailed diagnoses for manual inspection.
+    if (claim.rstrip(".") in {"integer division", "floor division"}
+            and len(body) == 1 and isinstance(body[0], ast.Return)
+            and body[0].lineno == issue.line == body[0].end_lineno
+            and body[0].value is not None):
+        expr = body[0].value
+        nodes = list(ast.walk(expr))
+        if (any(isinstance(n, ast.Div) for n in nodes)
+                and all(isinstance(n, (ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.Div,
+                                       ast.Name, ast.Constant, ast.Load, ast.UnaryOp, ast.USub, ast.UAdd))
+                        for n in nodes)
+                and all(n.id in {a.arg for a in args.args} for n in nodes if isinstance(n, ast.Name))
+                and all(type(n.value) in (int, float) for n in nodes if isinstance(n, ast.Constant))):
+            return "true_division"
     if _handled(fn, body, issue.line, claim):
         return "handled_value_error"
     if _first_branch(fn, body[0], issue.line, claim):

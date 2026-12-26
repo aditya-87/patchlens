@@ -25,6 +25,7 @@ def contribution(expected, rule_lines, ai_lines):
 def measure(cases, *, scan=False, combined=False, details=False, transport=None):
     scan = scan or combined
     by_engine = Counter()
+    advisories = Counter(on_expected_lines=0, on_other_lines=0)
     reasons = Counter()
     statuses = Counter()
     predictions = Counter()
@@ -54,6 +55,9 @@ def measure(cases, *, scan=False, combined=False, details=False, transport=None)
                 rule_lines = Counter(item["line"] for item in rules)
                 credit = contribution(expected, rule_lines, actual)
                 by_engine.update(credit)
+                advisory_lines = {n["line"] for n in report.get("contracts", ())}
+                advisories["on_expected_lines"] += len(advisory_lines & set(expected))
+                advisories["on_other_lines"] += len(advisory_lines - set(expected))
                 actual.update(rule_lines)
         else:
             findings = report["findings"]
@@ -74,7 +78,7 @@ def measure(cases, *, scan=False, combined=False, details=False, transport=None)
                 if combined:
                     row["rule_findings"] = rules
                     row["contribution"] = credit
-                    row["comparison_lines"] = sorted(local_lines(report))
+                    row["contracts"] = report.get("contracts", [])
             rows.append(row)
 
     tp, fp, fn = counts["tp"], counts["fp"], counts["fn"]
@@ -93,6 +97,7 @@ def measure(cases, *, scan=False, combined=False, details=False, transport=None)
         output["details"] = rows
     if combined:
         output["contribution"] = dict(by_engine)
+        output["contract_advisories"] = dict(advisories)
     return output
 
 
@@ -115,6 +120,10 @@ def main():
     cases = json.loads((Path("examples") / filename).read_text(encoding="utf-8"))
     batch = [case for case in cases if case["split"] == args.split]
     result = measure(batch, scan=args.ai, combined=args.combined, details=args.details)
+    if args.details and (args.combined or args.ai):
+        for row in result["details"]:
+            for item in row["findings"]:
+                item["diagnosis_review"] = "unreviewed"
     print(json.dumps({"split": args.split, **result}, indent=2))
     if result["incomplete"]:
         raise SystemExit("Incomplete model benchmark. Check the model and inspect --details.")

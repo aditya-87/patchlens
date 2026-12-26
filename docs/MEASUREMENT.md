@@ -102,3 +102,19 @@ In combined mode, the contribution object gives rules first credit for each expe
 - missed = fn
 
 A line match can carry an incorrect explanation or expected value. Inspect the actual diagnostic, test and clean controls before assessing usefulness. Results with incomplete scans require a retry. Offline replay of previously accepted suggestions only measures filtering of those suggestions.
+
+## Checking an explanation independently of its location
+
+Combined reports count possible docstring mismatches under `contract_advisories`. Inspect each row's `contracts` for its input and values. This count stays separate from rule and AI detection scores. An AI suggestion removed for an incorrect explanation can reduce measured line recall even when the workbench still shows a useful calculation.
+
+AI and combined CLI exports with `--details` include a `diagnosis_review` field on each AI finding. Keep the original JSON unchanged. In a copy, review the problem description against the benchmark source and requirement. Use one label per suggestion.
+
+| Label | Meaning |
+| --- | --- |
+| correct | Identifies the underlying mistake and explains it accurately. |
+| partial | Identifies a real symptom but the explanation is incomplete. |
+| incorrect | Misstates the behavior, cause or requirement. |
+| uncertain | Evidence is insufficient to decide. |
+| unreviewed | No decision recorded. This is also the default for older files. |
+
+Run `.venv/bin/python -m lens.assess reviewed.json` from the repository. It accepts one detailed run or an array of complete runs. The tool summarizes supplied judgments only. It reports all AI suggestions and the subset on expected lines separately. The denominator includes correct, partial and incorrect judgments. Only correct counts in the numerator. With no decided labels the fraction is null. Keep counts alongside percentages. Report the reviewer and whether the cases influenced development. The calculation label on a proposed test is independent of the diagnosis.

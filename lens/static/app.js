@@ -73,6 +73,7 @@ function numbers() {
     const visible = showingAI ? report?.suggestions?.findings : report?.findings;
     const hits = new Set(onOriginal ? [] : visible?.map(f => f.line));
     const comparisons = new Set(onOriginal ? [] : (report?.boundaries || report?.probes || []).map(note => note.line));
+    if (!onOriginal) for (const note of report?.contracts || []) comparisons.add(note.line);
     const gutter = $('numbers');
     gutter.replaceChildren();
     for (let i=1; i<=Math.min(length,1500); i++) {
@@ -168,6 +169,19 @@ function boundaryTitle(note) {
     return 'At '+note.name+' = '+row.input+', the result changes from '+
         pyValue(row.original)+' to '+pyValue(row.updated)+'.';
 }
+function contractTitle(note) {
+    return note.call+' gives '+note.calculated+' by calculation. The docstring suggests '+note.expected+'.';
+}
+function displayContract(note) {
+    const section = el('section','','boundary');
+    const tag = el('div','','tag');
+    const link = el('button','Line '+note.line+' ↗');
+    link.onclick = () => jump(note.line);
+    tag.append(el('strong','Possible docstring mismatch'), link);
+    section.append(tag, el('h3',contractTitle(note)),
+        el('p',note.reason+' Check the requirement before changing the code. No code was run.'));
+    $('results').append(section);
+}
 function displayBoundary(note) {
     const section = el('section','','boundary');
     const tag = el('div','','tag');
@@ -201,6 +215,7 @@ const rejectionLabels = {
     bad_quote: 'Missing, mismatched or insufficient quote',
     valid_index: 'Literal index is within the sequence',
     valid_decimal: 'Valid base-10 integer string',
+    true_division: 'The / operator uses true division for ordinary numbers',
     constant_write: 'Assignment stores a fixed value',
     first_branch: 'The first condition can be true before later checks',
     handled_value_error: 'A direct handler catches ValueError',
@@ -274,6 +289,7 @@ function display(data, showAI=false) {
     box.scrollTop = 0;
     showView(data.suggestions,showAI);
     numbers();
+    for (const note of data.contracts || []) displayContract(note);
     for (const note of data.boundaries || data.probes || []) displayBoundary(note);
     if (data.suggestions) {
         scanSummary(data.suggestions);
@@ -290,7 +306,7 @@ function display(data, showAI=false) {
         if (ai.status==='unavailable') progress += ' · Open Ollama and check the model is installed.';
         box.append(el('div',progress,'coverage'));
     }
-    if (!count && !data.boundaries?.length && !data.probes?.length) {
+    if (!count && !data.contracts?.length && !data.boundaries?.length && !data.probes?.length) {
         const n = data.suggestions?.findings.length;
         const next = n ? 'Check AI suggestions for unverified notes.' : 'Run your tests to verify behavior.';
         box.append(el('p','No static rule findings. '+next,'empty good'));
@@ -408,6 +424,9 @@ $('copy').onclick = async () => {
     if (!report) return;
     const rows = ['## PatchLens · '+$('file').textContent,
                   report.findings.length+' rule finding(s)'+(comparing?' on changed lines':'')];
+    for (const note of report.contracts || []) {
+        rows.push('- L'+note.line+' Possible docstring mismatch · '+codeSpan(contractTitle(note))+' '+note.reason);
+    }
     for (const note of report.boundaries || []) {
         rows.push('- L'+note.line+' Integer boundary · '+codeSpan(note.from_op+' → '+note.to_op)+
                   ' · '+codeSpan(boundaryTitle(note))+' Check the intended result at equality.');

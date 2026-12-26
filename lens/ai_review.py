@@ -354,7 +354,7 @@ def main():
         covered = set() if args.include_flagged else {f["line"] for f in report["findings"]}
         compared = set() if args.include_flagged else local_lines(report)
         result = ai_review(source, report["changed"], rule_lines=covered, boundary_lines=compared)
-        for field in ("boundaries", "probes"):
+        for field in ("boundaries", "probes", "contracts"):
             if field in report:
                 result[field] = report[field]
     except (OSError, ValueError, SyntaxError, RecursionError) as exc:

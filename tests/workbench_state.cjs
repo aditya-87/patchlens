@@ -62,3 +62,28 @@ test('prediction labels separate calculation checks from diagnosis', () => {
     assert.match(label('no_difference'), /does not demonstrate/);
     assert.equal(label(undefined), 'Output not checked');
 });
+
+test('docstring disagreements appear in the workbench and copied rule report', async () => {
+    const ids = [...asset('index.html').matchAll(/\bid="([^"]+)"/g)];
+    const ui = Object.fromEntries(ids.map(m => [m[1], new Element()]));
+    ui.example.value = 'cart';
+    const document = {getElementById: id => ui[id], createElement: () => new Element()};
+    const data = {findings: [], ai: {status: 'off'}, contracts: [{
+        line: 3, call: 'average(2, 6)', calculated: '5.0', expected: '4.0',
+        reason: 'Here division happens before addition.'
+    }]};
+    let copied;
+    const navigator = {clipboard: {writeText: async text => { copied = text; }}};
+    const fetch = async path => ({ok: true, json: async () => path === '/api/workbench'
+        ? {rules: {}, examples: {}} : data});
+    vm.runInNewContext(asset('app.js'), {document, fetch, AbortController, navigator, setTimeout: () => {}});
+    await new Promise(resolve => setImmediate(resolve));
+    await ui.run.onclick();
+    assert.match(JSON.stringify(ui.results.children), /Possible docstring mismatch/);
+    assert.doesNotMatch(JSON.stringify(ui.results.children), /No static rule findings/);
+    await ui.copy.onclick();
+    assert.match(copied, /L3 Possible docstring mismatch/);
+    assert.match(copied, /average\(2, 6\) gives 5\.0 by calculation/);
+    assert.match(copied, /docstring suggests 4\.0/);
+    assert.match(copied, /0 rule finding/);
+});

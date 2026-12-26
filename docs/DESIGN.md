@@ -168,3 +168,23 @@ The pipeline simulation uses a fake GitHub client and a temporary database. [Rec
 After validating the line and quote, the scanner can filter three narrow kinds of model claims. It recognizes a direct integer or float conversion with an explicit ValueError handler returning a constant, a first numeric branch claimed to be blocked by a later or nonexistent earlier check, and an integer assignment described as an increment on an ordinary dictionary. The workbench lists these rejection reasons separately.
 
 These heuristics assume standard built-ins, ordinary dictionaries and unrestricted numeric inputs for comparisons. They apply to isolated, undecorated functions with simple parameters. A custom mapping, a domain restriction, or a mixed claim could invalidate the inference. Unrecognized wording can pass through. The scanner never imports or calls the submitted functions. Filtering a claim does not certify the surrounding function.
+
+### Docstring checks
+
+The local workbench and file preview show a possible mismatch when a changed, single-line return disagrees with a supported docstring. The calculation uses the same bounded arithmetic as the prediction checker. The checker never calls the submitted function or runs doctest. Each card shows one input, the calculated value, and the result suggested by the documentation. The requirement itself can be wrong or stale.
+
+The most general format is an explicit example with a positional call and a numeric or boolean result on the next line.
+
+```python
+def double(amount):
+    """Return twice the input.
+
+    >>> double(4)
+    8
+    """
+    return amount + 2
+```
+
+The checker considers only direct, undecorated top-level functions with simple signatures, a short docstring and one return. It supports up to six literal arguments. Unsupported or ambiguous expressions may be skipped. It also recognizes a small set of complete English statements about two-number averages, inclusive pass thresholds and free shipping. These templates use ordinary numeric semantics. Arbitrary prose, rounding policies and inferred business rules are outside scope. The checks stop at the first mismatch in each function. Passing an example cannot establish general correctness.
+
+A separate scanner filter discards bare integer or floor division labels on simple true-division expressions under ordinary numeric semantics. It leaves mixed expressions with // and specific explanations for inspection. All AI suggestions remain unverified.
