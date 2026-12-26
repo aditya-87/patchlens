@@ -38,9 +38,13 @@ The [Docker image](../Dockerfile) starts the browser workbench. The [container c
 
 A diff hunk can start inside a function or a multiline expression. Parsing that fragment alone can lose the indentation and syntax needed to understand it. PatchLens uses `ast.parse` on the updated file without importing or executing the submitted program.
 
-1. **Identify changed lines.** For a local comparison, `SequenceMatcher` selects inserted and replaced lines in the updated text. Without an original version, the workbench checks the whole file. For GitHub, `added_lines` maps patch additions to new-file line numbers and the client fetches the file by its blob SHA.
+1. **Identify changed lines.** The workbench reviews the full file if the original is absent or blank. Otherwise it keeps the common prefix and suffix, then finds a longest common subsequence of the remaining lines. Unmatched lines in the updated file count as edits. The 1,500-line limit on each version caps the comparison at 2,250,000 cells. Identical lines can have several valid alignments, so a local comparison may differ from GitHub.
 2. **Match findings to edits.** A finding has a start and end line. The filter reports its first changed line. If the span contains no changed line, the filter increments `filtered`.
 3. **Keep the scope precise.** PL102 covers just the bare `except:` header. Changing a log statement in its body should leave an existing header warning hidden. For a multiline expression, editing any line in its span can bring an older warning back into view.
+
+For GitHub reviews, `added_lines` counts the old and new lines of each hunk. The bot compares context and additions with the updated blob and checks the total number of additions. An incomplete or inconsistent patch makes that file a skip and the review partial. The bot does not fetch the old blob to verify deleted text.
+
+[Source handling](../lens/source.py) treats LF, CRLF and CR as physical line endings. A form feed or Unicode separator in a string does not advance the Python line number. The diff, rule filter, AI evidence and explanations use the same positions.
 
 ### Regression example
 
@@ -58,7 +62,7 @@ Two companion tests cover edits to a handler body (`test_exception_body_only`) a
 
 ## What the static checks can infer
 
-[Checks](../lens/checks.py) walks the syntax tree without importing the reviewed program. PL101 covers unshadowed collection constructors. PL103 folds a bounded subset of numeric literals with signs, addition, subtraction and multiplication. It avoids executing calls or expanding powers. PL105 recognizes several guards and simple length aliases. Mutation, aliasing and indirect control flow can hide problems or cause warnings.
+[Checks](../lens/checks.py) walks the syntax tree without importing the reviewed program. PL101 covers unshadowed collection constructors. PL103 folds a bounded subset of numeric literals with signs, addition, subtraction and multiplication. It avoids executing calls or expanding powers. PL105 checks whether a numeric length comparison in either order allows an empty collection on the path to division. Direct operations such as `xs.clear()` or `del xs[:]` can invalidate an earlier guard within its short lookback. Mutation, aliasing and indirect control flow can hide problems or cause warnings.
 
 PL112 binds inert placeholders to plain top-level signatures. It skips decorators, indirect calls and argument expansion. PL113 considers top-level imports and exempts explicit re-exports and package initializers on file-based paths. PL114 looks for a missing name anywhere in the file. A binding in a different function can mask an error. Star imports disable this check. PL115 considers a final conditional that can fall through in a function returning a value. Intentional implicit returns can also trigger it.
 
@@ -87,7 +91,7 @@ stateDiagram-v2
     failed --> pending : Fresh delivery
 ```
 
-A claim increments the attempt count and grants a ten-minute lease. The transaction ends before network calls begin. If a worker stops, another claim can recover the job after expiry. A previous lease holder cannot complete a reclaimed job.
+A claim increments the attempt count and grants a ten-minute lease. The transaction ends before network calls begin. If a worker stops, another claim can recover the job after expiry. The worker renews a live lease just before calling the publisher. If the lease has expired or another worker has claimed the job, the worker skips publication. A previous lease holder cannot complete a reclaimed job. The worker reports a final failed attempt as `failed`.
 
 Transient failures allow up to three attempts in total. The queue waits five seconds before the second attempt and ten before the third, or longer if GitHub requests it. Failed jobs remain available for inspection. Stale jobs stop because their requested revision is no longer eligible.
 
@@ -128,6 +132,8 @@ With a missing or blank original, AI modes in the workbench and the default file
 The preview scanner sends one changed top-level function or method per request, with module imports. Nested definitions travel with their parent. Other changed lines form a final block with their enclosing module statements where available. For directly referenced names the scanner can add simple module assignments and function signatures as numbered context, up to 40 extra lines and 4,000 bytes within the request limit. One-line definitions include the body. This heuristic can miss indirect dependencies and ambiguous scopes. Only the original eligible lines can receive suggestions.
 
 The scanner filters common naming and docstring complaints. It checks test ideas with explicit Expected and Actual, Predicted or Got labels. A bounded AST traversal can calculate a return expression on a simple path through if, elif, else and early returns for up to six numeric or boolean literal inputs. It supports basic arithmetic, single comparisons, conditional expressions and boolean combinations. Branch checks stop at six levels or more than twelve statements per block. A branch without an explicit supported result stays unchecked. It skips decorators, ambiguous signatures, calls inside expressions, indexing, powers, non-finite numbers, magnitudes above 10^15 and depth beyond 12. It never calls the submitted function.
+
+The checker tracks the line numbers of the conditions and returns it reaches. If a supported input skips the cited statement, the workbench withholds the example and keeps the unverified suggestion for review. Repeated function bindings and ambiguous continuation lines can leave the output unchecked. Reaching a statement does not establish that every subexpression ran.
 
 If the predicted value conflicts with the expression, the scanner replaces the test with a warning and the calculated value. It keeps the diagnosis unverified. If a local calculation agrees with both labeled results and the function has a docstring, the scanner keeps the lead and withholds the example. Otherwise identical labeled results cause rejection. A docstring is a clue about intent, even though its presence cannot establish the requirement. Unsupported examples can still appear without a calculation. A consistent prediction says nothing about whether the expected value or diagnosis is correct.
 

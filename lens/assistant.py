@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .boundaries import local_lines
 from .catalog import RULES
+from .source import source_lines
 
 MODEL = "qwen2.5-coder:1.5b"
 URL = "http://127.0.0.1:11434/api/chat"
@@ -130,7 +131,7 @@ def _ask(client, context, target, deadline):
 
 
 def _review(source, result, transport, limit):
-    lines = source.splitlines()
+    lines = source_lines(source)
     changed = [i for i in result["changed"] if 1 <= i <= len(lines)]
     if not changed:
         return [{"status": "no changes"}]

@@ -37,7 +37,7 @@ Use `--split holdout` after tuning. Model output uses line matches only. Check e
 
 ### Optional workbench state test
 
-With Node.js installed, run `node --test tests/workbench_state.cjs` from the repository root. It simulates a successful scan, a connection failure, a stale click and a retry using a minimal document and HTTP stubs. Check the layout and hidden tabs in a browser separately.
+With Node.js installed, run `node --test tests/workbench_state.cjs` from the repository root. It simulates a successful scan, a connection failure, a stale click and a retry using a minimal document and HTTP stubs. It also checks that copied notes and the on-screen warning agree when an example skips the cited statement. Check the layout and hidden tabs in a browser separately.
 
 ## Original v0.1.0 reference baseline
 
@@ -73,7 +73,7 @@ The first command keeps the original 40 development edits and scans all changed 
 
 The [logic set](../examples/logic_diffs.json) pairs ten incorrect implementations with ten correct ones. Each changes only the return expression under a written requirement. These are development examples. Keep the reserved split separate. A line match alone does not verify the explanation or test. Check both against the contract and record any incorrect predictions. The runner never executes submitted examples.
 
-The AI benchmark records prediction_checks for accepted model suggestions. A consistent result matches the return expression on one input. A conflict means PatchLens withheld the model test. Unchecked examples lack a supported calculation. Review each explanation separately because these counts cannot measure whether a requirement is correct.
+The AI benchmark records prediction_checks for accepted model suggestions. A consistent result matches the return expression on one input. An `off_path` result means that input skipped the cited statement, so PatchLens withheld the example. The suggestion still counts toward line matching. A conflict means PatchLens withheld the model test. Unchecked examples lack a supported calculation. Review each explanation separately because these counts cannot measure whether a requirement is correct.
 
 ## Additional paired examples
 

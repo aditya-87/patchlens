@@ -17,7 +17,7 @@ from .changes import review
 from .literal_checks import check_literal
 from .claim_checks import contradicted_claim
 from .predictions import check_example
-from .rules import MAX_BYTES, MAX_LINES
+from .source import read_source, source_lines, validate_text
 
 MAX_BLOCKS = 12
 MAX_BLOCK_BYTES = 16_000
@@ -140,7 +140,7 @@ def blocks(source, changed, *, tree=None):
     """Keep each changed function together and include complete module statements."""
     if tree is None:
         tree = ast.parse(source)
-    lines = source.splitlines()
+    lines = source_lines(source)
     imports = set()
     for node in tree.body:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -206,14 +206,9 @@ def needs_requirement(tree, issue):
     return not ast.get_docstring(tree, clean=False)
 
 
-def validate_text(source):
-    if len(source.encode()) > MAX_BYTES or len(source.splitlines()) > MAX_LINES:
-        raise ValueError("File exceeds the 48 KB or 1,500 line limit.")
-
-
 def ai_review(source, changed, transport=None, *, deadline=None, rule_lines=(), boundary_lines=()):
     validate_text(source)
-    lines = source.splitlines()
+    lines = source_lines(source)
     targets = {i for i in changed if 1 <= i <= len(lines)
                and lines[i-1].strip() and not lines[i-1].lstrip().startswith("#")}
     settings = model_options()
@@ -305,6 +300,11 @@ def ai_review(source, changed, transport=None, *, deadline=None, rule_lines=(), 
                     )
                 else:
                     check, value = check_example(tree, issue.line, issue.test)
+                if check == "off_path":
+                    finding["test"] = (
+                        "AI test withheld. The suggested input skips the cited statement. "
+                        "Choose an input that reaches it."
+                    )
                 if check == "no_difference":
                     finding["test"] = (
                         "AI test withheld. The proposed input gives the expected result. "
@@ -331,13 +331,6 @@ def ai_review(source, changed, transport=None, *, deadline=None, rule_lines=(), 
     result["status"] = ("ready" if not result["failed_blocks"] else
                         "partial" if result["completed_blocks"] else "unavailable")
     return result
-
-
-def read_source(path):
-    with path.open("rb") as handle:
-        text = handle.read(MAX_BYTES + 4).decode("utf-8-sig")
-    validate_text(text)
-    return text
 
 
 def main():

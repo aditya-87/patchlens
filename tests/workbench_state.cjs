@@ -87,3 +87,30 @@ test('docstring disagreements appear in the workbench and copied rule report', a
     assert.match(copied, /docstring suggests 4\.0/);
     assert.match(copied, /0 rule finding/);
 });
+
+test('an example that skips the quoted statement is withheld on screen and in copied notes', async () => {
+    const ui = Object.fromEntries([...asset('index.html').matchAll(/\bid="([^"]+)"/g)]
+        .map(m => [m[1], new Element()]));
+    ui.example.value = 'own';
+    const document = {getElementById: id => ui[id], createElement: () => new Element()};
+    const item = {line: 3, severity: 'medium', evidence: 'return 0', problem: 'Check this result.',
+        test: 'AI test withheld. The suggested input skips the cited statement.', prediction_check: 'off_path'};
+    const scan = {status: 'ready', rejected: 0, findings: [item], model: 'stub'};
+    const data = {findings: [], ai: {status: 'off'}, suggestions: scan};
+    let copied;
+    const navigator = {clipboard: {writeText: async text => { copied = text; }}};
+    const fetch = async path => ({ok: true, json: async () => path === '/api/workbench'
+        ? {rules: {}, examples: {}} : data});
+    vm.runInNewContext(asset('app.js'), {document, fetch, AbortController, navigator, setTimeout: () => {}});
+    ui.source.value = 'def rate(x):\n    if x < 0:\n        return 0\n    return x';
+    ui.source.oninput();
+    ui.ai.value = 'scan';
+    await ui.run.onclick();
+    ui.aiView.onclick();
+    await ui.copyAI.onclick();
+    for (const text of [JSON.stringify(ui.results.children), copied]) {
+        assert.match(text, /Example skips the cited statement/);
+        assert.match(text, /AI test withheld/);
+        assert.doesNotMatch(text, /Test idea ·/);
+    }
+});

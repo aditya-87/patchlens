@@ -13,7 +13,7 @@ from .ai_review import ai_review
 from .assistant import BUDGET_SECONDS, suggest
 from .changes import added_lines, review
 from .github import ApiError, GitHub, MARKER, Stale
-from .store import Queue
+from .store import ATTEMPTS, Queue
 
 
 def plain(text):
@@ -37,12 +37,10 @@ def summarize(api, number, sha, ai=False, *, scan=False):
             skipped += 1
             continue
         try:
-            changed = added_lines(file["patch"])
+            text = api.source(file["sha"])
+            changed = added_lines(file["patch"], source=text)
             if len(changed) != file["additions"]:
                 raise ValueError("Incomplete patch")
-            text = api.source(file["sha"])
-            if changed and max(changed) > len(text.splitlines()):
-                raise ValueError("Invalid patch")
             report = review(text, changed=changed, check_names=True,
                             package=name.rsplit("/", 1)[-1] == "__init__.py")
         except ValueError:
@@ -102,6 +100,8 @@ def run_job(queue, make_api):
                 raise ApiError("Repository mismatch")
             sha = api.head(job["pr"], job["sha"])
             body = summarize(api, job["pr"], sha)
+            if not queue.renew(job):
+                return "lease lost"
             api.publish(job["pr"], sha, body)
             state = "done"
     except Stale:
@@ -112,7 +112,10 @@ def run_job(queue, make_api):
         state, reason = "retry", "Network error"
     except (OSError, ValueError, KeyError, TypeError, jwt.PyJWTError):
         state, reason = "failed", "Check app configuration and API response"
-    queue.complete(job, state, reason, delay)
+    if state == "retry" and job["attempts"] >= ATTEMPTS:
+        state = "failed"
+    if not queue.complete(job, state, reason, delay):
+        return "lease lost"
     return state
 
 

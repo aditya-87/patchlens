@@ -183,7 +183,7 @@ The browser path handles source in memory. The queue stores identifiers, job sta
 
 ## Data flow
 
-1. **Identify the edit.** In the workbench, `SequenceMatcher` maps inserted and replaced lines to their positions in the updated file. On GitHub, PatchLens reads the added lines from each patch and fetches the file at its blob SHA.
+1. **Identify the edit.** The workbench matches unchanged lines in order and reviews the remaining lines in the updated file. For GitHub, PatchLens checks each patch against the updated file at its blob SHA. If a hunk is incomplete or its text disagrees with the file, the summary marks the review as partial.
 2. **Parse the complete file.** A patch can start inside an indented block or a multiline expression. Parsing the full updated source preserves that context without executing the submitted code.
 3. **Filter the findings.** Each rule reports a line span. PatchLens selects the first changed line in that span. A finding with no overlap increments the hidden count.
 4. **Add optional context.** Explanations use nearby changed lines. The optional discovery scan also uses enclosing functions and module imports. The rules determine the finding codes, locations and counts.
@@ -336,7 +336,7 @@ sequenceDiagram
 
 Two separate deliveries can refer to the same commit. The [queue](lens/store.py) also enforces a unique combination of repository, PR number and SHA so those deliveries produce one job. The receiver and worker share `local/jobs.sqlite3`.
 
-A claim changes `pending` to `running` and grants a ten-minute lease. A transient failure can return a job to `pending` for up to three attempts in total. A fresh delivery can restart a stale or failed job. A replay or another delivery for a completed review leaves it alone. Run `.venv/bin/python -m lens.bot status` to inspect counts.
+A claim changes `pending` to `running` and grants a ten-minute lease. The worker renews that lease before publishing and stops if it has lost ownership. A transient failure can return a job to `pending` for up to three attempts in total. A fresh delivery can restart a stale or failed job. A replay or another delivery for a completed review leaves it alone. Run `.venv/bin/python -m lens.bot status` to inspect counts.
 
 The [event setup guide](docs/GITHUB.md#optional-event-processing) explains how to run the separate receiver and publishing worker. Keep the editor local. Only the receiver needs an HTTPS route for incoming GitHub events.
 

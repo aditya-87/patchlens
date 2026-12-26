@@ -3,6 +3,7 @@ import ast
 import builtins
 import inspect
 import math
+import operator
 from collections import Counter
 from dataclasses import dataclass
 
@@ -23,6 +24,9 @@ FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 SCOPES = (*FUNCTIONS, ast.Lambda, ast.ClassDef)
 SEQUENCES = (ast.Tuple, ast.List)
 DIVISION = (ast.Div, ast.FloorDiv, ast.Mod)
+# Evaluate only the empty case of a numeric length comparison.
+COMPARISONS = {ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt,
+               ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge}
 EXITS = (ast.Return, ast.Raise, ast.Continue, ast.Break)
 BUILTINS = set(vars(builtins)) | {
     "__file__", "__cached__", "__path__", "__class__", "__annotations__", "__builtins__",
@@ -157,6 +161,17 @@ def has_value_return(fn):
     return found
 
 
+def immediate(root):
+    # A deferred lambda or generator body might never run in this statement.
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (*SCOPES, ast.GeneratorExp)):
+            continue
+        yield node
+        pending.extend(ast.iter_child_nodes(node))
+
+
 def assignment(stmt):
     if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
         return stmt.targets[0].id, stmt.value
@@ -235,17 +250,35 @@ class Checks:
             return truth
         if isinstance(test, ast.Compare) and len(test.ops) == 1:
             left, right, op = test.left, test.comparators[0], test.ops[0]
-            arg = self.length_arg(left)
-            direct = isinstance(arg, ast.Name) and arg.id == seq
-            alias = isinstance(left, ast.Name) and left.id == count
-            if direct or alias:
-                value = number(right)
-                if value == 0:
-                    return isinstance(op, (ast.NotEq, ast.Gt) if truth else (ast.Eq, ast.LtE))
-                if value == 1:
-                    return isinstance(op, (ast.GtE, ast.Eq) if truth else ast.Lt)
+            compare = COMPARISONS.get(type(op))
+            if compare:
+                # If length zero can take this path, the guard is insufficient.
+                for length, other in ((left, right), (right, left)):
+                    arg = self.length_arg(length)
+                    direct = isinstance(arg, ast.Name) and arg.id == seq
+                    alias = isinstance(length, ast.Name) and length.id == count
+                    value = number(other)
+                    if (direct or alias) and value is not None:
+                        empty = compare(0, value) if length is left else compare(value, 0)
+                        return empty != truth
             if isinstance(left, ast.Name) and left.id == seq and size(right) == 0:
                 return isinstance(op, ast.NotEq if truth else ast.Eq)
+        return False
+
+    @staticmethod
+    def may_shrink(stmt, name):
+        if not isinstance(stmt, (ast.Delete, ast.Expr, ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            return False
+        for item in immediate(stmt):
+            if isinstance(item, ast.Call) and isinstance(item.func, ast.Attribute):
+                receiver = item.func.value
+                if (isinstance(receiver, ast.Name) and receiver.id == name
+                        and item.func.attr in {"clear", "pop", "popitem", "remove", "discard"}):
+                    return True
+            if (isinstance(item, ast.Subscript) and isinstance(item.value, ast.Name)
+                    and item.value.id == name and (isinstance(item.ctx, ast.Del)
+                    or isinstance(item.ctx, ast.Store) and isinstance(item.slice, ast.Slice))):
+                return True
         return False
 
     def guarded(self, node, seq, count):
@@ -255,11 +288,6 @@ class Checks:
         child = node
         while child in self.parents:
             parent = self.parents[child]
-            if isinstance(parent, (ast.If, ast.IfExp, ast.While)):
-                body = parent.body if isinstance(parent.body, list) else [parent.body]
-                other = parent.orelse if isinstance(parent.orelse, list) else [parent.orelse]
-                if (child in body and proves(parent.test)) or (child in other and proves(parent.test, False)):
-                    return True
             if isinstance(parent, ast.BoolOp):
                 for operand in parent.values:
                     if operand is child:
@@ -279,9 +307,18 @@ class Checks:
                     name, rhs = assignment(prior)
                     if name == seq:
                         return (size(rhs) or 0) > 0
+                    # A destructive operation between the guard and the division
+                    # invalidates even a guard on the enclosing if or while.
+                    if self.may_shrink(prior, seq):
+                        return False
                     if isinstance(prior, ast.Expr) and isinstance(prior.value, ast.Call):
                         break
                     prior = self.previous.get(prior)
+            if isinstance(parent, (ast.If, ast.IfExp, ast.While)):
+                body = parent.body if isinstance(parent.body, list) else [parent.body]
+                other = parent.orelse if isinstance(parent.orelse, list) else [parent.orelse]
+                if (child in body and proves(parent.test)) or (child in other and proves(parent.test, False)):
+                    return True
             if isinstance(parent, SCOPES):
                 break
             child = parent
@@ -427,16 +464,6 @@ class Checks:
 
         def is_name(node):
             return isinstance(node, ast.Name) and node.id == name
-
-        def immediate(root):
-            # A deferred lambda or generator body might never run in this loop.
-            pending = [root]
-            while pending:
-                node = pending.pop()
-                if isinstance(node, (*SCOPES, ast.GeneratorExp)):
-                    continue
-                yield node
-                pending.extend(ast.iter_child_nodes(node))
 
         def changes(stmt):
             if isinstance(stmt, ast.Delete):

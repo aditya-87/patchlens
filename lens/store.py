@@ -62,6 +62,14 @@ class Queue:
                        WHERE id=?""", (lease, now + LEASE, job["id"]))
             return dict(db.execute("SELECT * FROM jobs WHERE id=?", (job["id"],)).fetchone())
 
+    def renew(self, job):
+        """Extend only a live lease, immediately before starting publication."""
+        with self.transaction() as db:
+            now = self.clock()
+            return bool(db.execute(
+                """UPDATE jobs SET due=? WHERE id=? AND lease=? AND state='running' AND due>?""",
+                (now + LEASE, job["id"], job["lease"], now)).rowcount)
+
     def complete(self, job, state, reason="", retry_after=0):
         if state not in {"done", "stale", "failed", "retry"}:
             raise ValueError("Invalid job state")

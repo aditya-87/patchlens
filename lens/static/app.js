@@ -113,8 +113,12 @@ function predictionLabel(status) {
     if (status === 'consistent') return 'Predicted output matches one local calculation';
     if (status === 'conflict') return 'Predicted output conflicts with the code';
     if (status === 'local_exception') return 'Exception inferred from literal code';
+    if (status === 'off_path') return 'Example skips the cited statement';
     if (status === 'no_difference') return 'Example does not demonstrate a failure';
     return 'Output not checked';
+}
+function testLabel(check) {
+    return ['conflict','no_difference','local_exception','off_path'].includes(check) ? '' : 'Test idea · ';
 }
 function card(line, severity, code, title, fix, note) {
     const node = el('button','','card');
@@ -125,7 +129,7 @@ function card(line, severity, code, title, fix, note) {
     if (severity==='ai' && note?.suggestion) {
         node.append(el('p',predictionLabel(note.check),'coverage'));
         if (note.requirement) node.append(el('p',requirementWarning));
-        const hint = el('p',(['conflict','no_difference','local_exception'].includes(note.check) ? '' : 'Test idea · ')+note.test);
+        const hint = el('p',testLabel(note.check)+note.test);
         node.append(hint);
     } else if (!note && rules[code]) {
         const section = el('div','','explanation');
@@ -415,7 +419,7 @@ $('copyAI').onclick = async () => {
         rows.push('- L'+item.line+' · '+item.severity+' · '+codeSpan(item.problem),
                   '  - Evidence · '+codeSpan(item.evidence),
                   '  - '+predictionLabel(item.prediction_check),
-                  (['conflict','no_difference','local_exception'].includes(item.prediction_check) ? '  - ' : '  - Test idea · ')+codeSpan(item.test));
+                  '  - '+testLabel(item.prediction_check)+codeSpan(item.test));
         if (item.check_requirement) rows.push('  - '+requirementWarning);
     }
     await copyRows($('copyAI'),rows,'Copy AI notes');

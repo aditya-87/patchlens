@@ -4,6 +4,8 @@ import math
 import operator
 import re
 
+from .checks import COMPARISONS, bindings
+
 # Only fully labeled, scalar examples. Do not infer intent from arbitrary prose.
 _VALUE = r"(?:True|False|None|[+-]?[0-9]{1,16}(?:\.[0-9]{1,16})?)"
 _PAIR = re.compile(
@@ -12,8 +14,6 @@ _PAIR = re.compile(
 )
 _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
         ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod}
-_COMPARE = {ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt,
-            ast.Gt: operator.gt, ast.LtE: operator.le, ast.GtE: operator.ge}
 
 
 def bounded(value):
@@ -46,7 +46,7 @@ def calculate(node, values, depth=0):
     if isinstance(node, ast.BinOp):
         return bounded(_OPS[type(node.op)](part(node.left), part(node.right)))
     if isinstance(node, ast.Compare) and len(node.ops) == 1:
-        return _COMPARE[type(node.ops[0])](part(node.left), part(node.comparators[0]))
+        return COMPARISONS[type(node.ops[0])](part(node.left), part(node.comparators[0]))
     if isinstance(node, ast.IfExp):
         return part(node.body if part(node.test) else node.orelse)
     if isinstance(node, ast.BoolOp):
@@ -58,20 +58,25 @@ def calculate(node, values, depth=0):
     return literal(node)
 
 
-def branch_result(body, values, depth=0):
+def branch_result(body, values, visited, depth=0):
     """Follow only a bounded path of if/elif/else and early returns."""
     if depth > 6 or len(body) > 12:
         raise ValueError
     for stmt in body:
+        visited.add(stmt.lineno)
         if isinstance(stmt, ast.Return):
             return calculate(stmt.value, values)
         if not isinstance(stmt, ast.If):
             raise ValueError
         path = stmt.body if calculate(stmt.test, values) else stmt.orelse
-        result = branch_result(path, values, depth + 1)
+        result = branch_result(path, values, visited, depth + 1)
         if result is not None:
             return result
     return None
+
+
+class SkippedStatement(ValueError):
+    """The given input bypasses the statement named by the model."""
 
 
 def predict(tree, line, example):
@@ -81,7 +86,10 @@ def predict(tree, line, example):
     if len(functions) != 1:
         raise ValueError
     fn = functions[0]
-    body = fn.body[1:] if ast.get_docstring(fn) is not None else fn.body
+    # Avoid credit for a named example if that name has another binding.
+    if sum(fn.name in bindings(n) for n in ast.walk(tree)) != 1:
+        raise ValueError
+    body = fn.body[1:] if ast.get_docstring(fn, clean=False) is not None else fn.body
     args = fn.args
     if (fn.decorator_list or not body or line < body[0].lineno
             or any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in ast.walk(fn))
@@ -102,10 +110,22 @@ def predict(tree, line, example):
         if kw.arg not in names or kw.arg in values:
             raise ValueError
         values[kw.arg] = literal(kw.value)
-    result = branch_result(body, values)
+    visited = set()
+    result = branch_result(body, values, visited)
     if result is None:
         raise ValueError
+    if line not in visited:
+        # A continuation line cannot be attributed to a separate statement.
+        if any(isinstance(n, (ast.If, ast.Return)) and n.lineno == line for n in ast.walk(fn)):
+            raise SkippedStatement
+        raise ValueError
     return result
+
+
+def _label(text):
+    if text.lower() in ("true", "false"):
+        return text.lower() == "true"
+    return literal(ast.parse(text, mode="eval").body)
 
 
 def check_example(tree, line, text):
@@ -122,7 +142,9 @@ def check_example(tree, line, text):
             if right.strip() in (expected, claimed):
                 prefix = left.strip()
         actual = predict(tree, line, prefix)
-        predicted = literal(ast.parse(claimed, mode="eval").body)
+        predicted = _label(claimed)
+    except SkippedStatement:
+        return "off_path", None
     except (ArithmeticError, KeyError, SyntaxError, ValueError, RecursionError):
         actual = None
     if actual is not None:
@@ -131,7 +153,7 @@ def check_example(tree, line, text):
     # Keep a contract-based lead separate from an uninformative example.
     if actual is not None:
         try:
-            wanted = literal(ast.parse(expected, mode="eval").body)
+            wanted = _label(expected)
         except (ValueError, SyntaxError):
             wanted = None
         if (type(wanted) is bool) == (type(actual) is bool) and wanted == actual:

@@ -8,7 +8,7 @@ import httpx
 import jwt
 from dotenv import load_dotenv
 
-from .rules import MAX_BYTES
+from .source import MAX_BYTES
 
 MARKER = "<!-- patchlens:summary:v1 -->"
 

@@ -14,7 +14,7 @@ from .assistant import explain_findings as suggest
 from .boundaries import local_lines
 from .catalog import RULES
 from .changes import review
-from .rules import MAX_BYTES
+from .source import MAX_BYTES
 
 STATIC = Path(__file__).with_name("static")
 app = FastAPI(title="PatchLens local review", version="0.2.0-dev")
@@ -86,8 +86,6 @@ def review_code(body: Input):
     if not body.source.strip():
         raise HTTPException(422, "Add some Python code first.")
     try:
-        if body.before and (len(body.before.splitlines()) > 1500 or len(body.before.encode()) > MAX_BYTES):
-            raise ValueError("Original file exceeds the input limits.")
         report = review(body.source, before=body.before, check_names=body.check_names,
                         probe=body.ai or body.scan)
     except UnicodeError:
