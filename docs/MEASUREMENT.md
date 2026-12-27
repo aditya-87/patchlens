@@ -4,7 +4,7 @@ Run `.venv/bin/python -m lens.evaluate` from the repository. It compares counts 
 
 ## Two rule-code sets
 
-The 20 original snippets use partial-file mode. All 13 labelled issues now match, including the two earlier misses. The separate [34-case set](../examples/extended_cases.json) uses name checks. It records 17 matches, two extra PL115 warnings for possible implicit returns in cases 11 and 12, and two misses in cases 33 and 34. The engine skips an alias call and does not infer that `x-x` will be zero for ordinary integers. Keep these misses visible.
+The 20 original snippets use partial-file mode. All 13 labelled issues now match, including the two earlier misses. The separate [34-case set](../examples/extended_cases.json) uses name checks. It records 18 matches, two extra PL115 warnings for possible implicit returns in cases 11 and 12, and one miss in case 34. PL112 now catches the alias call in case 33. The engine does not infer that `x-x` will be zero for ordinary integers.
 
 ## Line-level benchmark
 
@@ -15,7 +15,21 @@ The [52 synthetic edits](../examples/diffs.json) consist of 26 buggy changes pai
 .venv/bin/python -m lens.benchmark --split holdout
 ```
 
-The static scorer matches the line and rule code. It reports false alarms, misses, affected clean edits and mean seconds per review, including the diff. On development edits it found 19/20 issues and missed an inclusive boundary. On the reserved split it found 4/6 and missed the aliased call and rectangle formula. Neither split produced an extra alert. See the 34-case set above for extra warnings.
+The static scorer matches the line and rule code. It reports false alarms, misses, affected clean edits and mean seconds per review, including the diff. On development edits it found 19/20 issues and missed an inclusive boundary. On the reserved split it found 5/6 and missed the rectangle formula. The earlier score was 4/6. The alias pattern was already known from the extended examples, so the new result is a repeat comparison. Neither split produced an extra alert. See the 34-case set above for extra warnings.
+
+### Scope, call and list regression checks
+
+Run `.venv/bin/python -m lens.benchmark --split coverage --details`. The [44 edits](../examples/coverage_diffs.json) pair each buggy change with a clean alternative. These cases guided development. The same line and rule labels were used before and after the changes.
+
+| Rule | Earlier matches | Current matches | Clean edits flagged before / after |
+| --- | ---: | ---: | ---: |
+| PL112, function aliases | 0/5 | 5/5 | 0 / 0 |
+| PL114, name visibility | 1/9 | 9/9 | 0 / 0 |
+| PL120, list mutations | 1/8 | 8/8 | 0 / 0 |
+
+Run `.venv/bin/python -m tests.stdlib_review` for a separate offline compatibility check. It reads public, top-level Python files from the local standard library, excluding symlinks. The reviewer parses source text without running the files. It prints warning locations so changes can be inspected directly.
+
+On Linux, 120 modules on Python 3.12.16 and 104 on Python 3.13.5 fit the limits. Each installation had 26 additional files exceeding the limits. The first scope implementation flagged six uses of exported enum names in `calendar.py`. After handling that decorator, warning locations and codes matched the earlier version on these files. Existing warnings remain, including dynamic enum exports in `plistlib.py`. Counts vary by installation. The modules have no correctness labels, so the counts cannot measure precision or recall.
 
 ### Regression checks for PL119 to PL121
 

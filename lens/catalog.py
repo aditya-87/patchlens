@@ -136,7 +136,7 @@ RULES = {
         "warning", "Possibly undefined name",
         "Check the spelling, import or definition. Disable name checks for incomplete snippets.",
         (
-            "No binding for this name was found in the supplied Python file or standard built-ins.",
+            "No visible definition or standard built-in was found for this name in the current scope.",
             "Looking up a missing name can raise NameError when this code runs.",
         ),
         "Check the path in a clean environment without variables left over from an earlier session.",
@@ -188,9 +188,9 @@ RULES = {
     ),
     "PL120": Rule(
         "warning", "Saved result of an in-place method",
-        "Call the method on its own line, or use sorted(items) or list(reversed(items)) for a new list.",
+        "Call the method on its own line, then use the updated list. Copy the list first if needed.",
         (
-            "The list methods sort and reverse change the list in place and return None.",
+            "On a built-in list, this method changes the list in place and returns None.",
             "Saving or returning this result can pass None to later code instead of a list.",
         ),
         "Check that the saved or returned value contains the expected items in order.",

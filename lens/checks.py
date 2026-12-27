@@ -8,6 +8,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from .catalog import RULES
+from .scopes import FUNCTIONS, bindings, import_name, missing_names
 
 
 @dataclass(frozen=True, order=True)
@@ -20,9 +21,9 @@ class Finding:
     end: int
 
 
-FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 SCOPES = (*FUNCTIONS, ast.Lambda, ast.ClassDef)
 SEQUENCES = (ast.Tuple, ast.List)
+LIST_MUTATORS = {"reverse": 0, "clear": 0, "append": 1, "extend": 1, "remove": 1, "insert": 2}
 DIVISION = (ast.Div, ast.FloorDiv, ast.Mod)
 # Evaluate only the empty case of a numeric length comparison.
 COMPARISONS = {ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt,
@@ -31,7 +32,6 @@ EXITS = (ast.Return, ast.Raise, ast.Continue, ast.Break)
 BUILTINS = set(vars(builtins)) | {
     "__file__", "__cached__", "__path__", "__class__", "__annotations__", "__builtins__",
 }
-TYPE_PARAMETERS = tuple(getattr(ast, t) for t in ("TypeVar", "TypeVarTuple", "ParamSpec") if hasattr(ast, t))
 
 
 def number(node, depth=0):
@@ -94,28 +94,6 @@ def kind(node):
 def accepts_addition(left, right):
     numeric = (int, float, bool, complex)
     return (left in numeric and right in numeric) or (left == right and left in (str, bytes, list, tuple))
-
-
-def import_name(alias):
-    return alias.asname or alias.name.partition(".")[0]
-
-
-def bindings(node):
-    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-        yield node.id
-    elif isinstance(node, (ast.Import, ast.ImportFrom)):
-        for alias in node.names:
-            yield import_name(alias)
-    elif isinstance(node, (*FUNCTIONS, ast.ClassDef)):
-        yield node.name
-    elif isinstance(node, ast.arg):
-        yield node.arg
-    elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
-        yield node.name
-    elif isinstance(node, ast.MatchMapping) and node.rest:
-        yield node.rest
-    elif isinstance(node, TYPE_PARAMETERS):
-        yield node.name
 
 
 def signature(fn):
@@ -191,19 +169,27 @@ class Checks:
         self.check_names = check_names and "*" not in self.bound
         self.package = package
         self.signatures = {}
+        self.alias_lines = {}
         self.issues = []
         self.loop_lines = set()
         self.body_bindings = {}
         self.custom_sort = {cls.name for cls in tree.body if isinstance(cls, ast.ClassDef)
                             and any(isinstance(m, FUNCTIONS) and m.name == "sort" for m in cls.body)}
         self.previous = {}
-        for fn in tree.body:
-            if isinstance(fn, FUNCTIONS) and not fn.decorator_list and self.bound[fn.name] == 1:
+        for stmt in tree.body:
+            if isinstance(stmt, FUNCTIONS) and not stmt.decorator_list and self.bound[stmt.name] == 1:
                 try:
-                    self.signatures[fn.name] = signature(fn)
+                    self.signatures[stmt.name] = signature(stmt)
                 except ValueError:
                     # ast.parse accepts some invalid definitions, e.g. duplicate parameters.
                     continue
+            elif isinstance(stmt, (ast.Assign, ast.AnnAssign)) and "*" not in self.bound:
+                # Copy a known signature once per assignment, even for chains of aliases.
+                name, value = assignment(stmt)
+                if (name and self.bound[name] == 1 and isinstance(value, ast.Name)
+                        and value.id in self.signatures):
+                    self.signatures[name] = self.signatures[value.id]
+                    self.alias_lines[name] = stmt.end_lineno
         for node in self.nodes:
             for _, rows in ast.iter_fields(node):
                 if isinstance(rows, list) and rows and isinstance(rows[0], ast.stmt):
@@ -355,6 +341,8 @@ class Checks:
                 except ValueError:
                     self.add(arg, "PL117")
         sig = self.signatures.get(node.func.id)
+        if node.lineno <= self.alias_lines.get(node.func.id, 0):
+            return
         if sig and not any(isinstance(a, ast.Starred) for a in node.args) and all(k.arg for k in node.keywords):
             try:
                 sig.bind(*([None] * len(node.args)), **{k.arg: None for k in node.keywords})
@@ -363,12 +351,12 @@ class Checks:
 
     def names(self):
         used = set()
-        known = BUILTINS | set(self.bound)
+        if self.check_names:
+            for node in missing_names(self.tree, self.nodes, BUILTINS):
+                self.add(node, "PL114", node.id[:40])
         for node in self.nodes:
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
                 used.add(node.id)
-                if self.check_names and node.id not in known:
-                    self.add(node, "PL114", node.id[:40])
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 # Respect __all__ and simple string annotations conservatively.
                 used.update(node.value.replace(".", " ").split())
@@ -544,18 +532,20 @@ class Checks:
 
     def saved_in_place(self, node):
         call = node.value
-        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and not call.args):
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)):
             return
         method = call.func.attr
         # Other libraries have sort and reverse methods that do return a value.
-        if method == "sort" and all(k.arg in ("key", "reverse") for k in call.keywords):
+        if method == "sort" and not call.args and all(k.arg in ("key", "reverse") for k in call.keywords):
             receiver = self.prior(call.func.value)
             if (isinstance(receiver, ast.Call) and isinstance(receiver.func, ast.Name)
                     and receiver.func.id in self.custom_sort):
                 return
             self.add(call, "PL120", "sort")
-        elif method == "reverse" and not call.keywords and self.list_receiver(call.func.value):
-            self.add(call, "PL120", "reverse")
+        elif (not call.keywords and LIST_MUTATORS.get(method) == len(call.args)
+              and not any(isinstance(arg, ast.Starred) for arg in call.args)
+              and self.list_receiver(call.func.value)):
+            self.add(call, "PL120", method)
 
     def run(self):
         self.names()

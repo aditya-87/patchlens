@@ -103,7 +103,7 @@ def measure(cases, *, scan=False, combined=False, details=False, transport=None)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    splits = ("development", "holdout", "mistakes", "logic", "challenge", "transfer", "contrast")
+    splits = ("development", "holdout", "mistakes", "logic", "challenge", "transfer", "contrast", "coverage")
     parser.add_argument("--split", choices=splits, default="development")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--combined", action="store_true", help="Score rules and workbench AI by line.")
