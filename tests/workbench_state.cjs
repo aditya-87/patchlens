@@ -6,14 +6,7 @@ const {readFileSync} = require('node:fs');
 const vm = require('node:vm');
 const asset = file => readFileSync('lens/static/' + file, 'utf8');
 
-class Element {
-    constructor() { this.value = ''; this.children = []; this.selectionStart = 0; }
-    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
-    focus() {}
-    append(...items) { this.children.push(...items); }
-    replaceChildren(...items) { this.children = items; }
-    setAttribute(key, value) { this[key] = value; }
-}
+const {Element, mount} = require('./workbench_dom.cjs');
 
 test('a failed request clears the previous scan and a retry restores it', async () => {
     const ids = [...asset('index.html').matchAll(/\bid="([^"]+)"/g)];
@@ -129,15 +122,7 @@ const sampleRows = [
 ];
 
 async function startUI() {
-    const ui = Object.fromEntries([...asset('index.html').matchAll(/\bid="([^"]+)"/g)]
-        .map(m => [m[1], new Element()]));
-    ui.example.value = 'cart';
-    ui.ruleDialog.showModal = () => { ui.ruleDialog.open = true; };
-    ui.ruleDialog.close = () => { ui.ruleDialog.open = false; };
-    const document = {getElementById: id => ui[id], createElement: () => new Element()};
-    const state = {confirm:false, requests:[], document, ui};
-    const navigator = {clipboard:{writeText: async text => { state.copied = text; }}};
-    const fetch = async (path, options) => {
+    const state = mount(async (path, options, state) => {
         if (path === '/api/workbench') return {ok:true, json:async () => ({rules:sampleRules, examples:{}})};
         const body = JSON.parse(options.body);
         state.requests.push(body);
@@ -146,9 +131,7 @@ async function startUI() {
         if (body.scan) data.suggestions = {model:'stub', status:'ready', rejected:0,
             findings:[{line:6, severity:'high', problem:'Example', evidence:'return 0', test:'Try two'}]};
         return {ok:true, json:async () => data};
-    };
-    vm.runInNewContext(asset('app.js'), {document, fetch, AbortController, navigator, setTimeout:()=>{},
-        window:{confirm:()=>state.confirm}, getComputedStyle:()=>({lineHeight:'26px'})});
+    });
     await settle();
     return state;
 }

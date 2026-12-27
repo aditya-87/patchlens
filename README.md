@@ -154,7 +154,7 @@ The [rule engine](lens/checks.py) walks Python’s abstract syntax tree (AST). A
 | GitHub | GitHub App, REST API, HTTPX, PyJWT | Authenticate the installation, read patches and maintain a summary |
 | Background work | SQLite, Python `sqlite3` | Record deliveries, claim jobs and schedule retries |
 | Optional inference | Ollama, `qwen2.5-coder:1.5b` | Suggest explanations and test ideas locally |
-| Verification | `unittest`, GitHub Actions, Docker | Run automated checks and verify container startup |
+| Verification | Python `unittest`, Node.js test runner, GitHub Actions, Docker | Run automated checks and verify container startup |
 
 ## Architecture
 
@@ -346,7 +346,7 @@ The [event setup guide](docs/GITHUB.md#optional-event-processing) explains how t
 
 ## Testing and CI
 
-Run these checks from the repository root with dependencies installed.
+Run these checks from the repository root with the Python dependencies installed. The simulation uses a temporary database and a fake GitHub client.
 
 ```sh
 .venv/bin/python -m unittest discover -v
@@ -354,14 +354,26 @@ Run these checks from the repository root with dependencies installed.
 .venv/bin/python -m lens.evaluate
 ```
 
+With Node.js 24 or 26 installed, run both workbench suites. They use Node's built-in test runner and need no npm packages.
+
+```sh
+node --test tests/workbench_state.cjs
+.venv/bin/python -m tests.workbench_http
+```
+
+The second command starts a temporary Uvicorn server on a free loopback port and shuts it down after the run. It exercises the actual JavaScript handlers and HTTP responses with a simulated DOM and clipboard. The tests never need Ollama, Docker or GitHub credentials. For a visual check in a browser, follow the [demo](docs/DEMO.md).
+
 | Check | What it verifies |
 | --- | --- |
 | [Automated suite](tests/) | Rules, change filtering, web API, model response handling, GitHub client, queue and retries |
 | [Regression cases](tests/test_regression.py) | Changes inside an exception handler, shifted lines and findings separated by blank lines |
 | [Offline simulation](tests/test_pipeline.py) | Duplicate deliveries and a lost API reply using a simulated GitHub service |
 | [Evaluator](lens/evaluate.py) | Rule counts on labelled inputs and local review timings |
-| [GitHub Actions](.github/workflows/checks.yml) | Unit tests on Python 3.12 and 3.14 for pushes and pull requests |
-| [Container smoke test](.github/workflows/container.yml) | Image build, startup and health check on relevant pushes to `main` or a manual run |
+| [API and PR comparison](tests/test_review_parity.py) | Web reviews and simulated PR summaries match the expected lines and codes for 44 labelled edits plus three edge cases |
+| [Workbench state](tests/workbench_state.cjs) | Filtering, navigation, stale replies and AI display using simulated responses |
+| [HTTP integration](tests/workbench_http.cjs) | Served assets, filtering, copied reports, example corrections, changed lines and syntax error recovery |
+| [GitHub Actions](.github/workflows/checks.yml) | Pushes and pull requests run Python 3.12–3.14 plus both workbench suites on Node.js 24 and 26 with Python 3.13 |
+| [Container smoke test](.github/workflows/container.yml) | Image build, health and HTTP integration checks on relevant pushes to `main` or a manual run |
 
 ## Results
 
