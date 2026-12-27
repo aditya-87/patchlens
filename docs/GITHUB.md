@@ -12,31 +12,29 @@ Open your own GitHub project in the browser. Copy its URL. Open a small pull req
 2. Leave user authorization, callback and setup fields blank. Uncheck **Active** under Webhook for manual testing. Leave all optional features off.
 3. Under Repository permissions, set **Contents** and **Pull requests** to **Read-only** for preview mode. Metadata read access is automatic. Leave all other optional permissions disabled. Enable **Read and write** for Pull requests only when publishing review comments is required.
 4. Select **Only on this account** and create the app. Note the numeric **App ID**. Leave the client secret unused.
-5. Navigate to **Credentials → Key pairs → New key**. GitHub will download a private key in `.pem` format. Store it in a separate `PatchLensKeys` folder outside the repository.Never commit, upload or share the private key.
+5. Navigate to **Credentials → Key pairs → New key**. GitHub will download a private key in `.pem` format. Store it in a separate `PatchLensKeys` folder outside the repository. Never commit, upload or share the private key.
 6. In the app settings, **Install App** → choose your own account → **Only select repositories** → select only the practice repository → **Install**. Recheck the permissions.
 
 ## 3. Configure locally
 
-If using the workshop kit, run `python3 lesson.py connect` from the kit folder. It asks for the repository name in owner/name form, App ID and the **path** to the key. Drag the file from Finder into Terminal for the path. A protected .env is created inside the project. If it exists, edit it locally instead of overwriting it. Restart your process after changing it.
-
-From a standalone checkout, copy .env.example to .env and fill the three values. Use an absolute key path or one starting with ~/ and quote paths with spaces. Set file permissions with `chmod 600 .env`. In GitHub Desktop check that neither file appears under Changes. If either appears, stop and check .gitignore. If you accidentally expose a key, revoke it in app settings and create a fresh one.
+If you already have a local `.env`, keep it and edit only the required values. Otherwise copy [`.env.example`](../.env.example) to `.env`. Set `PATCHLENS_REPO` to `owner/name`, `GITHUB_APP_ID` to the App ID and `GITHUB_KEY_PATH` to the path of your private key. Use an absolute key path or one starting with ~/ and quote paths with spaces. Set file permissions with `chmod 600 .env`. In GitHub Desktop check that neither your `.env` nor your private key appears under Changes. If either appears, stop and check .gitignore. If you accidentally expose a key, revoke it in app settings and create a fresh one.
 
 ## 4. Preview, inspect, optionally publish
 
-From a standalone checkout run these commands with the correct number. The day guide gives equivalent workshop commands.
+From the repository root, replace `7` with your pull request number. The second preview uses a local model.
 
 ```sh
 .venv/bin/python -m lens.bot preview 7
 .venv/bin/python -m lens.bot preview 7 --ai
 ```
 
-Preview requests read permissions for contents and PRs. The second command can send a short extract to the **local** Ollama service. A preview prints an exact head SHA. Confirm the repository, number, commit, findings and file paths. If ready to publish, replace SHA_FROM_PREVIEW with all 40 characters from the rules-only preview.
+Preview requests read permissions for contents and PRs. The second command can send a short extract to the **local** Ollama service. For a separate bug search, use `.venv/bin/python -m lens.bot preview 7 --scan`. This sends changed functions and imports to the loopback Ollama endpoint. Check every suggestion yourself. A preview prints an exact head SHA. Confirm the repository, number, commit, findings and file paths. If ready to publish, replace SHA_FROM_PREVIEW with all 40 characters from the rules-only preview.
 
 ```sh
 .venv/bin/python -m lens.bot post 7 --sha SHA_FROM_PREVIEW
 ```
 
-This writes a real GitHub comment. Manual publication uses the four rules only. Run it again on the same commit to see “unchanged”. After a fix, push the new commit, preview it and post using its new SHA. Expect one updated summary. Check the PR conversation. Never post to another person's repository without permission. Keep a redacted screenshot if you want demo evidence.
+This writes a real GitHub comment. Manual publication and the worker both use static checks only. Run it again on the same commit to see “unchanged”. After a fix, push the new commit, preview it and post using its new SHA. Expect one updated summary. Check the PR conversation. Never post to another person's repository without permission. Keep a redacted screenshot if you want demo evidence.
 
 ## Optional event processing
 
@@ -48,7 +46,7 @@ The receiver and worker are separate processes. Run the simulation first. For a 
 .venv/bin/python -m lens.bot worker --publish
 ```
 
-The receiver is loopback-only. GitHub cannot reach it without your own HTTPS ingress. Run a single worker from the same checkout and working directory as the receiver. The worker writes live PR summaries. The extra flag `--ai` will include unverified local model text in automatic comments. Leave it off for the controlled demo. Stop with Control+C. Look at status again. Disable webhooks and uninstall the practice app after testing if no longer needed.
+The receiver is loopback-only. GitHub cannot reach it without your own HTTPS ingress. Run a single worker from the same checkout and working directory as the receiver. The worker writes live PR summaries. AI text is preview-only, so the worker rejects `--ai` and `--scan`. Stop with Control+C. Look at status again. Disable webhooks and uninstall the practice app after testing if no longer needed.
 
 ## Troubleshooting
 

@@ -1,0 +1,116 @@
+[
+  {
+    "id": "readings-bug",
+    "split": "challenge",
+    "before": "result = None",
+    "source": "result = (7, 9, 4)[-4]",
+    "expected": [
+      [
+        1,
+        "PL106"
+      ]
+    ]
+  },
+  {
+    "id": "readings-clean",
+    "split": "challenge",
+    "before": "result = None",
+    "source": "result = (7, 9, 4)[-3]",
+    "expected": []
+  },
+  {
+    "id": "fields-bug",
+    "split": "challenge",
+    "before": "a = None",
+    "source": "a, *middle, b = [42]",
+    "expected": [
+      [
+        1,
+        "PL118"
+      ]
+    ]
+  },
+  {
+    "id": "fields-clean",
+    "split": "challenge",
+    "before": "a = None",
+    "source": "a, *middle, b = [42, 30]",
+    "expected": []
+  },
+  {
+    "id": "counter-bug",
+    "split": "challenge",
+    "before": "limit = 0",
+    "source": "limit = int(\"8__015\")",
+    "expected": [
+      [
+        1,
+        "PL117"
+      ]
+    ]
+  },
+  {
+    "id": "counter-clean",
+    "split": "challenge",
+    "before": "limit = 0",
+    "source": "limit = int(\"8_015\")",
+    "expected": []
+  },
+  {
+    "id": "shipping-bug",
+    "split": "challenge",
+    "before": "def fee(n):\n    \"\"\"Charge 4 below 12 items and 0 otherwise.\"\"\"\n    return None",
+    "source": "def fee(n):\n    \"\"\"Charge 4 below 12 items and 0 otherwise.\"\"\"\n    if n <= 12: return 4\n    return 0",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "shipping-clean",
+    "split": "challenge",
+    "before": "def fee(n):\n    \"\"\"Charge 4 below 12 items and 0 otherwise.\"\"\"\n    return None",
+    "source": "def fee(n):\n    \"\"\"Charge 4 below 12 items and 0 otherwise.\"\"\"\n    if n < 12: return 4\n    return 0",
+    "expected": []
+  },
+  {
+    "id": "temperature-bug",
+    "split": "challenge",
+    "before": "def convert(c):\n    \"\"\"Convert Celsius to Fahrenheit.\"\"\"\n    return None",
+    "source": "def convert(c):\n    \"\"\"Convert Celsius to Fahrenheit.\"\"\"\n    return c * 9 / 5 - 32",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "temperature-clean",
+    "split": "challenge",
+    "before": "def convert(c):\n    \"\"\"Convert Celsius to Fahrenheit.\"\"\"\n    return None",
+    "source": "def convert(c):\n    \"\"\"Convert Celsius to Fahrenheit.\"\"\"\n    return c * 9 / 5 + 32",
+    "expected": []
+  },
+  {
+    "id": "clamp-bug",
+    "split": "challenge",
+    "before": "def cap(n):\n    \"\"\"Limit the result to at most 25, preserving smaller numbers.\"\"\"\n    return None",
+    "source": "def cap(n):\n    \"\"\"Limit the result to at most 25, preserving smaller numbers.\"\"\"\n    return n if n > 25 else 25",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "clamp-clean",
+    "split": "challenge",
+    "before": "def cap(n):\n    \"\"\"Limit the result to at most 25, preserving smaller numbers.\"\"\"\n    return None",
+    "source": "def cap(n):\n    \"\"\"Limit the result to at most 25, preserving smaller numbers.\"\"\"\n    return n if n < 25 else 25",
+    "expected": []
+  }
+]

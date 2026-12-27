@@ -40,8 +40,12 @@ class Queue:
         with self.transaction() as db:
             if not db.execute("INSERT OR IGNORE INTO deliveries VALUES (?)", (delivery,)).rowcount:
                 return False
+            # A new delivery revives a stale or failed commit, for example after reopening.
             return bool(db.execute(
-                "INSERT OR IGNORE INTO jobs(repo,pr,sha,due) VALUES(?,?,?,?)",
+                """INSERT INTO jobs(repo,pr,sha,due) VALUES(?,?,?,?)
+                ON CONFLICT(repo,pr,sha) DO UPDATE
+                SET state='pending', attempts=0, due=excluded.due, lease=NULL, reason=NULL
+                WHERE jobs.state IN ('stale','failed')""",
                 (repo.lower(), pr, sha, self.clock())).rowcount)
 
     def claim(self):
@@ -57,6 +61,14 @@ class Queue:
             db.execute("""UPDATE jobs SET state='running',lease=?,due=?,attempts=attempts+1
                        WHERE id=?""", (lease, now + LEASE, job["id"]))
             return dict(db.execute("SELECT * FROM jobs WHERE id=?", (job["id"],)).fetchone())
+
+    def renew(self, job):
+        """Extend only a live lease, immediately before starting publication."""
+        with self.transaction() as db:
+            now = self.clock()
+            return bool(db.execute(
+                """UPDATE jobs SET due=? WHERE id=? AND lease=? AND state='running' AND due>?""",
+                (now + LEASE, job["id"], job["lease"], now)).rowcount)
 
     def complete(self, job, state, reason="", retry_after=0):
         if state not in {"done", "stale", "failed", "retry"}:

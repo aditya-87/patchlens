@@ -1,0 +1,154 @@
+[
+  {
+    "id": "symbol-bug",
+    "split": "transfer",
+    "before": "symbol = None",
+    "source": "symbol = 'abc'[3]",
+    "expected": [
+      [
+        1,
+        "PL106"
+      ]
+    ]
+  },
+  {
+    "id": "symbol-clean",
+    "split": "transfer",
+    "before": "symbol = None",
+    "source": "symbol = 'abc'[2]",
+    "expected": []
+  },
+  {
+    "id": "batch-bug",
+    "split": "transfer",
+    "before": "first, second, *tail = None",
+    "source": "first, second, *tail = (4,)",
+    "expected": [
+      [
+        1,
+        "PL118"
+      ]
+    ]
+  },
+  {
+    "id": "batch-clean",
+    "split": "transfer",
+    "before": "first, second, *tail = None",
+    "source": "first, second, *tail = (4,5,6)",
+    "expected": []
+  },
+  {
+    "id": "units-bug",
+    "split": "transfer",
+    "before": "units = None",
+    "source": "units = int('3_')",
+    "expected": [
+      [
+        1,
+        "PL117"
+      ]
+    ]
+  },
+  {
+    "id": "units-clean",
+    "split": "transfer",
+    "before": "units = None",
+    "source": "units = int('30_000')",
+    "expected": []
+  },
+  {
+    "id": "tickets-bug",
+    "split": "transfer",
+    "before": "def charge(age):\n    \"\"\"Ages 6 through 15 inclusive pay 3, everyone else pays 7.\"\"\"\n    return None",
+    "source": "def charge(age):\n    \"\"\"Ages 6 through 15 inclusive pay 3, everyone else pays 7.\"\"\"\n    return 3 if 6 <= age < 15 else 7",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "tickets-clean",
+    "split": "transfer",
+    "before": "def charge(age):\n    \"\"\"Ages 6 through 15 inclusive pay 3, everyone else pays 7.\"\"\"\n    return None",
+    "source": "def charge(age):\n    \"\"\"Ages 6 through 15 inclusive pay 3, everyone else pays 7.\"\"\"\n    return 3 if 6 <= age <= 15 else 7",
+    "expected": []
+  },
+  {
+    "id": "elapsed-bug",
+    "split": "transfer",
+    "before": "def elapsed(start, finish):\n    \"\"\"Return elapsed minutes between two timestamps in seconds, finish >= start.\"\"\"\n    return None",
+    "source": "def elapsed(start, finish):\n    \"\"\"Return elapsed minutes between two timestamps in seconds, finish >= start.\"\"\"\n    return finish - start / 60",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "elapsed-clean",
+    "split": "transfer",
+    "before": "def elapsed(start, finish):\n    \"\"\"Return elapsed minutes between two timestamps in seconds, finish >= start.\"\"\"\n    return None",
+    "source": "def elapsed(start, finish):\n    \"\"\"Return elapsed minutes between two timestamps in seconds, finish >= start.\"\"\"\n    return (finish - start) / 60",
+    "expected": []
+  },
+  {
+    "id": "stock-bug",
+    "split": "transfer",
+    "before": "def remaining(count, used):\n    \"\"\"Return count minus used, with a minimum of zero.\"\"\"\n    return None",
+    "source": "def remaining(count, used):\n    \"\"\"Return count minus used, with a minimum of zero.\"\"\"\n    return 0 if count > used else count - used",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "stock-clean",
+    "split": "transfer",
+    "before": "def remaining(count, used):\n    \"\"\"Return count minus used, with a minimum of zero.\"\"\"\n    return None",
+    "source": "def remaining(count, used):\n    \"\"\"Return count minus used, with a minimum of zero.\"\"\"\n    return 0 if count < used else count - used",
+    "expected": []
+  },
+  {
+    "id": "packing-bug",
+    "split": "transfer",
+    "before": "def boxes(n):\n    \"\"\"Minimum boxes for n nonnegative items, capacity four per box.\"\"\"\n    return None",
+    "source": "def boxes(n):\n    \"\"\"Minimum boxes for n nonnegative items, capacity four per box.\"\"\"\n    return n // 4",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "packing-clean",
+    "split": "transfer",
+    "before": "def boxes(n):\n    \"\"\"Minimum boxes for n nonnegative items, capacity four per box.\"\"\"\n    return None",
+    "source": "def boxes(n):\n    \"\"\"Minimum boxes for n nonnegative items, capacity four per box.\"\"\"\n    return (n + 3) // 4",
+    "expected": []
+  },
+  {
+    "id": "units_left-bug",
+    "split": "transfer",
+    "before": "def left(x):\n    \"\"\"Return the last decimal digit of a nonnegative integer.\"\"\"\n    return None",
+    "source": "def left(x):\n    \"\"\"Return the last decimal digit of a nonnegative integer.\"\"\"\n    return x // 10",
+    "expected": [
+      [
+        3,
+        "contract"
+      ]
+    ]
+  },
+  {
+    "id": "units_left-clean",
+    "split": "transfer",
+    "before": "def left(x):\n    \"\"\"Return the last decimal digit of a nonnegative integer.\"\"\"\n    return None",
+    "source": "def left(x):\n    \"\"\"Return the last decimal digit of a nonnegative integer.\"\"\"\n    return x % 10",
+    "expected": []
+  }
+]
