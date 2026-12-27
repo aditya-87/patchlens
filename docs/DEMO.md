@@ -23,7 +23,7 @@ curl -sS http://127.0.0.1:8000/health
 .venv/bin/python -m unittest discover
 ```
 
-Look for `{"status":"ok"}` and a passing test suite. The original release ran 78 tests. The expanded suite includes more cases. Clear the terminal before starting the walkthrough.
+Look for `{"status":"ok"}` and a passing test suite. Clear the terminal before starting the walkthrough.
 
 ## Walkthrough
 
@@ -76,16 +76,16 @@ Comment writes: 1
 .venv/bin/python -m lens.evaluate
 ```
 
-Point to `tp`, `fp`, `fn` and `mismatched_examples`. The original set now gives 13 matches and no misses. The extended set reports 17 matches, two extra warnings and two misses. Timing varies by machine.
+Point to `tp`, `fp`, `fn` and `mismatched_examples`. The original set now gives 13 matches and no misses. The extended set reports 18 matches, two extra warnings and one miss. Its mismatched examples are 11, 12 and 34. Timing varies by machine.
 
-> The updated rules recognize one minus one as a zero divisor. In the separate extended set, they still miss a call made through an alias and a divisor that depends on a variable. The timing covers local comparison and rule checks only.
+> The checker catches the missing argument in case 33 even though the call uses an alias. Case 34 shows a limit. It can calculate `1 - 1`, but it misses the zero divisor in `x / (x - x)` for integer inputs. The timing covers local comparison and rule checks only.
 
-Stop the workbench with **Control+C** in Terminal 1.
+Keep Terminal 1 running for the optional examples below. When finished, stop the workbench with **Control+C**.
 
 ## Check the 50-line examples
 
 1. Select **Student report · 50 lines**. Expect ten findings with **Check names** enabled. Each example starts in **Rules only** mode.
-2. Select **Errors (3)**. Press the down arrow three times. The editor highlights lines 28, 39 and 48. Pressing it again returns to line 28. **Copy all rules** still includes the full set of ten findings.
+2. Select **Errors (3)**. Click the **↓** button labelled **Next finding** three times. The editor highlights lines 28, 39 and 48. Clicking it again returns to line 28. **Copy all rules** still includes the full set of ten findings.
 3. Select **Warnings (6)**, then open **Explanation and test idea** for PL114. Select the title to jump to line 40. You can also search for `PL114` inside **Rule guide**.
 4. Correct `socre` to `score` and run again to see nine findings. Try **Reset example** and cancel. Your correction should remain.
 5. Select **Corrected report · 50 lines** and confirm that the demo edit can be discarded. Expect zero findings.
@@ -94,7 +94,7 @@ In the original student report, inspect PL105 on line 6. An empty list makes the
 
 ## Compare a delivery fee at the cutoff
 
-Select **Delivery fee · boundary**. The docstring promises free delivery for orders of 500 or more. The updated line deliberately changes `>=` to `>`. Expect zero rule findings and one local comparison.
+Select **Delivery fee · boundary**. The docstring promises free delivery for orders of 500 or more. The updated line deliberately changes `>=` to `>`. Expect zero rule findings. The workbench shows a boundary comparison and a possible docstring mismatch. At `delivery_fee(500)` the updated expression gives 50 while the docstring suggests 0.
 
 | Order total | Original fee | Updated fee | Required fee |
 | ---: | ---: | ---: | ---: |
@@ -104,11 +104,11 @@ Select **Delivery fee · boundary**. The docstring promises free delivery for or
 
 The original and updated versions agree at 499. An AI suggestion that expects free delivery at 499 quotes the right line but contradicts the requirement. The regression test that catches this edit is `assert delivery_fee(500) == 0`.
 
-Run **AI bug scan**. The only changed line already has a local comparison, so the model receives no request. **Copy report** includes the three inputs. Restore `>=` in **Updated** and review again. The comparison disappears because the versions now match.
+Run **AI bug scan**. The only changed line already has a local comparison, so the model receives no request. **Copy report** includes the three inputs. Restore `>=` in **Updated** and review again. Both notes disappear when the updated line matches the original.
 
 For a full-file check, reset the delivery example, leave **Updated** selected and switch off **Compare versions**. Select **AI bug scan** and run the review. The integer examples should give 50, 50 and 0 for inputs 499, 500 and 501. The table describes what the code does. Use the docstring to decide which output is wrong. This example needs no running model.
 
-For a separate test of **AI bug scan**, paste this into **Blank file**.
+To try **AI bug scan** with a [local model](../README.md#local-ai), paste this into **Blank file**, select **AI bug scan** again and run the review.
 
 ```python
 def area(width, height):

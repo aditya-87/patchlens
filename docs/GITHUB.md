@@ -12,18 +12,16 @@ Open your own GitHub project in the browser. Copy its URL. Open a small pull req
 2. Leave user authorization, callback and setup fields blank. Uncheck **Active** under Webhook for manual testing. Leave all optional features off.
 3. Under Repository permissions, set **Contents** and **Pull requests** to **Read-only** for preview mode. Metadata read access is automatic. Leave all other optional permissions disabled. Enable **Read and write** for Pull requests only when publishing review comments is required.
 4. Select **Only on this account** and create the app. Note the numeric **App ID**. Leave the client secret unused.
-5. Navigate to **Credentials → Key pairs → New key**. GitHub will download a private key in `.pem` format. Store it in a separate `PatchLensKeys` folder outside the repository.Never commit, upload or share the private key.
+5. Navigate to **Credentials → Key pairs → New key**. GitHub will download a private key in `.pem` format. Store it in a separate `PatchLensKeys` folder outside the repository. Never commit, upload or share the private key.
 6. In the app settings, **Install App** → choose your own account → **Only select repositories** → select only the practice repository → **Install**. Recheck the permissions.
 
 ## 3. Configure locally
 
-If using the workshop kit, run `python3 lesson.py connect` from the kit folder. It asks for the repository name in owner/name form, App ID and the **path** to the key. Drag the file from Finder into Terminal for the path. A protected .env is created inside the project. If it exists, edit it locally instead of overwriting it. Restart your process after changing it.
-
-From a standalone checkout, copy .env.example to .env and fill the three values. Use an absolute key path or one starting with ~/ and quote paths with spaces. Set file permissions with `chmod 600 .env`. In GitHub Desktop check that neither file appears under Changes. If either appears, stop and check .gitignore. If you accidentally expose a key, revoke it in app settings and create a fresh one.
+If you already have a local `.env`, keep it and edit only the required values. Otherwise copy [`.env.example`](../.env.example) to `.env`. Set `PATCHLENS_REPO` to `owner/name`, `GITHUB_APP_ID` to the App ID and `GITHUB_KEY_PATH` to the path of your private key. Use an absolute key path or one starting with ~/ and quote paths with spaces. Set file permissions with `chmod 600 .env`. In GitHub Desktop check that neither your `.env` nor your private key appears under Changes. If either appears, stop and check .gitignore. If you accidentally expose a key, revoke it in app settings and create a fresh one.
 
 ## 4. Preview, inspect, optionally publish
 
-From a standalone checkout run these commands with the correct number. The day guide gives equivalent workshop commands.
+From the repository root, replace `7` with your pull request number. The second preview uses a local model.
 
 ```sh
 .venv/bin/python -m lens.bot preview 7

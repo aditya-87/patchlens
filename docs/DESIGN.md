@@ -32,7 +32,7 @@ flowchart TD
 | [Manual PR review](../lens/bot.py) | A PR number identifies the current revision. A manual post also requires the full previewed commit SHA. | Preview prints a summary. An explicit post can create or edit the bot comment. Neither command needs a queue. |
 | [Webhook receiver](../lens/hooks.py) and [worker](../lens/bot.py) | A signed PR event identifies the repository, PR number and commit. | The receiver records eligible work in SQLite. A separately started worker with publishing enabled processes it. |
 
-The [Docker image](../Dockerfile) starts the browser workbench. The [container check](../.github/workflows/container.yml) builds and runs the image, then calls `GET /health`. The receiver, worker and Ollama have separate lifecycles.
+The [Docker image](../Dockerfile) starts the browser workbench. The [container check](../.github/workflows/container.yml) builds and runs the image, checks `GET /health` and runs the workbench HTTP tests against the container from the host. The receiver, worker and Ollama have separate lifecycles.
 
 ## Change filtering
 
@@ -168,6 +168,8 @@ Run these checks from the repository root with the project environment installed
 .venv/bin/python -m tests.test_pipeline
 .venv/bin/python -m unittest discover -v
 ```
+
+With Node.js 24 or 26, run `node --test tests/workbench_state.cjs` for simulated responses and `.venv/bin/python -m tests.workbench_http` for a temporary local API server. Both tests use a simulated DOM. Use the [browser demo](DEMO.md) to check rendering.
 
 The pipeline simulation uses a fake GitHub client and a temporary database. [Recorded results](RESULTS.md) cover the separate live PR exercise and local benchmark. The [container guide](CONTAINER.md) explains how to check startup independently.
 

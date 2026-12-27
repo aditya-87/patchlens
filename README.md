@@ -11,7 +11,7 @@ Try **Student report · 50 lines** in the [workbench](#running-locally). The ten
 | 28 regression edits for PL119–PL121 | 14 of 14 | 0 | 0 |
 | 44 regression edits for PL112, PL114 and PL120 | 22 of 22 | 0 | 0 |
 
-The [diff benchmark](docs/MEASUREMENT.md) matches the exact line and rule code on small, hand-written changes. The original two splits are unchanged. Both regression sets helped guide the rule changes. Run `.venv/bin/python -m lens.benchmark --split coverage` for the latest set. Real projects can produce false alarms. The separate 34-case suite includes two extra warnings.
+The [diff benchmark](docs/MEASUREMENT.md) matches the exact line and rule code on small, hand-written changes. The original two splits are unchanged. Both regression sets helped guide the rule changes. Run `.venv/bin/python -m lens.benchmark --split coverage` for the latest set. Real projects can produce false alarms. On the separate [34-snippet set](docs/RESULTS.md#current-rule-results), the rules matched 18 of 19 expected issues and raised two extra warnings.
 
 Try **Delivery fee · boundary** to see how changing `>=` to `>` affects an order of exactly 500. The workbench compares three integer inputs locally. The [demo](docs/DEMO.md) explains why an AI suggestion can quote the right line and still recommend the wrong test.
 
@@ -108,9 +108,10 @@ The [Dockerfile](Dockerfile) runs Uvicorn as a non-root user and checks `/health
 | --- | --- |
 | Single file | Run 21 Python checks from the command line or browser. |
 | Compare versions | Paste an original and an updated file to isolate warnings that touch edits. |
+| Check a documented example | Compare a simple return value with a supported docstring example and inspect the input that exposes a mismatch. |
 | Inspect a finding | Jump to its line, read a suggested fix and copy the review as Markdown. |
 | Explore a test idea | Read built-in explanations and test ideas, or ask a local model to explain a finding. |
-| AI bug scan | Look for additional problems and inspect quotations from the changed lines. |
+| AI bug scan | Inspect quotes from changed lines and see whether a local calculation agrees with a model’s predicted output. The diagnosis still needs review. |
 | Review a pull request | Inspect a read-only preview, then explicitly publish a summary for the reviewed commit. |
 | Process events | Queue signed pull request events and retry temporary failures in a separate worker. |
 
@@ -150,7 +151,7 @@ The [rule engine](lens/checks.py) walks Python’s abstract syntax tree (AST). A
 | --- | --- | --- |
 | Frontend | HTML, CSS, vanilla JavaScript | Editor, version tabs, finding cards and Markdown export |
 | Web API | FastAPI, Pydantic, Uvicorn | Serve the editor, validate requests and return JSON |
-| Analysis | Python `ast`, `difflib` | Parse Python and match findings to changed lines |
+| Analysis | Python `ast`, longest common subsequence | Parse Python and match findings to changed lines |
 | GitHub | GitHub App, REST API, HTTPX, PyJWT | Authenticate the installation, read patches and maintain a summary |
 | Background work | SQLite, Python `sqlite3` | Record deliveries, claim jobs and schedule retries |
 | Optional inference | Ollama, `qwen2.5-coder:1.5b` | Suggest explanations and test ideas locally |
@@ -377,7 +378,9 @@ The second command starts a temporary Uvicorn server on a free loopback port and
 
 ## Results
 
-The original release ran 78 tests. The expanded suite covers the additional checks, AI preview contracts, queue recovery and the 50-line examples. Run `.venv/bin/python -m unittest discover` for the current result. The earlier [benchmark record](docs/RESULTS.md) identifies the 75-test snapshot used at measurement time.
+The local integration run passed **314 tests** across three suites. The 297 Python tests cover the rules, API and review pipeline. The 12 workbench state tests use simulated responses. Five more tests exercise the JavaScript against a running local API. Both JavaScript suites simulate the browser DOM.
+
+The [current rule results](docs/RESULTS.md#current-rule-results) include the misses and extra warnings for each set. The original 20 snippets now yield 13 of 13 matches, up from 11 in the first release. These checks do not measure AI accuracy.
 
 ### Live GitHub review
 
@@ -409,6 +412,9 @@ On an Apple M4 running Python 3.13.15, three runs of 500 sequential 121-line rev
 | Path | Contents |
 | --- | --- |
 | [`lens/checks.py`](lens/checks.py) · [`lens/catalog.py`](lens/catalog.py) | Detectors, rule text, explanations and test ideas |
+| [`lens/scopes.py`](lens/scopes.py) · [`lens/source.py`](lens/source.py) | Name visibility and consistent source line numbers |
+| [`lens/boundaries.py`](lens/boundaries.py) · [`lens/contracts.py`](lens/contracts.py) | Integer boundary examples and docstring comparisons |
+| [`lens/predictions.py`](lens/predictions.py) · [`lens/literal_checks.py`](lens/literal_checks.py) · [`lens/claim_checks.py`](lens/claim_checks.py) | Limited static checks on model examples and claims |
 | [`lens/ai_review.py`](lens/ai_review.py) · [`lens/benchmark.py`](lens/benchmark.py) | Preview suggestions and diff evaluation |
 | [`lens/rules.py`](lens/rules.py) · [`lens/changes.py`](lens/changes.py) | AST rules and changed-line filtering |
 | [`lens/web.py`](lens/web.py) · [`lens/static/`](lens/static/) | Local API and browser interface |
