@@ -3,18 +3,19 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PatchLens · Review workbench</title>
+<link rel="icon" href="/favicon.ico" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/style.css">
 <script src="/assets/app.js" defer></script>
 </head>
 <body>
 <header><div class="shell top">
-<div class="logo"><svg viewBox="0 0 38 38" width="36" height="36" fill="none" aria-hidden="true"><rect width="38" height="38" rx="11" fill="#ff663d"/><g stroke="white" stroke-width="2.6" stroke-linecap="round"><circle cx="17" cy="17" r="8"/><path d="m23 23 6 6M13.5 17h7M17 13.5v7"/></g></svg> PatchLens</div>
+<div class="logo"><img src="/assets/patchlens.svg" width="36" height="36" alt=""> PatchLens</div>
 <span class="label">Workbench</span>
 <div class="end"><span class="status"><i></i> Local session</span><button id="rules">Rule guide</button></div>
 </div></header>
 <main class="shell">
 <section class="intro">
-<div><h1>Review a change</h1><p>Check Python code as you edit. Select a finding to jump to its line.</p></div>
+<div><h1>Review a change</h1><p>Run a Python review, then select a finding to jump to its line.</p></div>
 <div class="examples"><label for="example">Example</label>
 <select id="example">
 <option value="cart">Shopping cart</option>
@@ -25,16 +26,16 @@
 </select></div>
 </section>
 <div class="columns">
-<section class="editor">
+<section class="editor" aria-label="Python editor">
 <div class="bar dark"><div class="name"><span class="file">&lt;/&gt;</span><span id="file">cart.py</span></div><button id="compare" aria-pressed="false">Compare versions</button></div>
 <div id="tabs" hidden><button id="before">Original</button><button id="after" aria-pressed="true">Updated</button></div>
 <div class="canvas">
 <div id="numbers" aria-hidden="true"></div>
 <textarea spellcheck="false" autocapitalize="off" autocomplete="off" id="source" aria-label="Updated Python source" placeholder="Paste Python code here"></textarea>
 </div>
-<div class="foot"><span>Python</span><span id="lines"></span><span id="position"></span><button id="reset">Reset example</button></div>
+<div class="foot"><span>Python</span><span id="lines"></span><span id="position"></span><span id="edited" hidden>Edited</span><button id="reset">Reset example</button></div>
 </section>
-<section class="panel">
+<section class="panel" aria-label="Review results">
 <div class="bar result-bar">
 <h2 id="heading">Rule findings <span id="count"></span></h2>
 <div id="views" role="group" aria-label="Review results" hidden>
@@ -44,7 +45,16 @@
 <button id="copy" disabled>Copy report</button>
 <button id="copyAI" hidden>Copy AI notes</button>
 </div>
-<div id="results" role="status" aria-live="polite"></div>
+<div class="tools" id="tools" hidden>
+    <select id="severity" aria-label="Filter rule findings by severity" aria-controls="results"></select>
+    <div class="stepper" role="group" aria-label="Navigate findings">
+        <span id="place" aria-live="polite"></span>
+        <button id="prev" aria-label="Previous finding" title="Previous finding (Shift + F8)" aria-keyshortcuts="Shift+F8">↑</button>
+        <button id="next" aria-label="Next finding" title="Next finding (F8)" aria-keyshortcuts="F8">↓</button>
+    </div>
+</div>
+<div id="results" role="region" aria-label="Review details" tabindex="0"></div>
+<div class="sr-only" id="announce" role="status" aria-live="polite"></div>
 <div class="action">
 <label for="names" title="Turn off for snippets that use names from another file or cell"><input type="checkbox" id="names" checked>Check names</label>
 <select id="ai" aria-label="Review mode">
@@ -52,16 +62,23 @@
 <option value="explain">AI explanations</option>
 <option value="scan">AI bug scan</option>
 </select>
-<button class="run" id="run">Run review <span>⌘ ↵</span></button></div>
+<button class="run" id="run" aria-keyshortcuts="Meta+Enter Control+Enter">Run review <span>⌘ ↵</span></button></div>
 </section>
 </div>
 <div class="notes"><span>For private AI review, use a locally installed Ollama model. PatchLens never executes submitted code.</span><span id="ruleCount">Python only</span></div>
 </main>
-<dialog><div class="bar"><h2>Rule guide</h2><button id="close">Close</button></div><article>
+<dialog id="ruleDialog" aria-labelledby="guideTitle">
+<div class="guide-head">
+<div class="bar"><h2 id="guideTitle">Rule guide</h2><button id="close">Close</button></div>
+<div class="search-row"><input id="search" type="search" autocomplete="off" aria-label="Search rules" placeholder="Search by code or keyword" autofocus><span id="matches" role="status"></span></div>
+</div><article>
+<details id="help"><summary>How to use the workbench</summary>
+<p>Use F8 for the next finding and Shift+F8 for the previous one. Some keyboards also require Fn. The severity filter changes the list and gutter markers. Copy report always includes all rule findings.</p>
 <p><b>Reviewing a file</b><br>Use Check names for complete files. Turn it off for fragments that rely on variables defined elsewhere. Warnings can be intentional. Run your own tests to verify behavior.</p>
 <p><b>Comparing files</b><br>Paste the full original and updated files. Only added or replaced lines count. For simple changes such as &gt;= to &gt;, a separate table shows the effect on three integer inputs. Check the intended result at the cutoff. The AI scan skips lines covered by these comparisons. In full-file AI modes a simple one-argument threshold function can show three calculated examples without an original file. Verify which result you want.</p>
 <p><b>Optional AI</b><br>All modes run the rules. With a local model in Ollama, choose AI explanations for up to five existing findings. For every rule the model selects a reviewed reason. If the selection fails, PatchLens supplies the built-in explanation. Test ideas for rule findings come from the rule. With no findings the model may suggest an unverified test.</p>
 <p><b>AI bug scan</b><br>Looks for other problems, even when no rule fires. The scan sends changed functions and imports to your local Ollama endpoint. Lines with rule findings provide context and cannot receive AI suggestions. This can miss a second bug on the same line. Select AI suggestions to inspect the quotes. Verify each diagnosis and test yourself. Copy report includes the rule findings. Copy AI notes separately copies unverified suggestions with code excerpts.</p>
+</details>
 <div id="guide"></div>
 </article></dialog>
 </body></html>

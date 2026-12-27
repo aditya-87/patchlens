@@ -42,6 +42,21 @@ function el(type, text, className='') {
     return node;
 }
 let rules = {};
+let sampleId, severity = 'all', selected = -1, entries = [];
+let positions = {};
+const guideRows = [];
+function searchGuide() {
+    const term = $('search').value.trim().toLowerCase();
+    let count = 0;
+    for (const {row, text} of guideRows) {
+        row.hidden = !text.includes(term);
+        if (!row.hidden) count++;
+    }
+    $('help').hidden = Boolean(term);
+    $('matches').textContent = !guideRows.length ? '' : count ? count + (count===1 ? ' rule' : ' rules') : 'No matches';
+    $('ruleDialog').scrollTop = 0;
+}
+$('search').oninput = searchGuide;
 async function loadWorkbench() {
     try {
         const res = await fetch('/api/workbench');
@@ -53,7 +68,9 @@ async function loadWorkbench() {
             const row = el('p','');
             row.append(el('b',code+' · '+rule.title),el('br',''),el('span',rule.reason+' '+rule.fix));
             $('guide').append(row);
+            guideRows.push({row, text: [code,rule.title,rule.reason,rule.fix].join(' ').toLowerCase()});
         }
+        searchGuide();
         for (const [id, title] of [['report','Student report · 50 lines'],['corrected','Corrected report · 50 lines']]) {
             samples[id] = ['report.py','',data.examples[id]];
             const option = el('option',title);
@@ -71,38 +88,111 @@ function position() {
 function numbers() {
     const length = editor.value.split('\n').length;
     const visible = showingAI ? report?.suggestions?.findings : report?.findings;
-    const hits = new Set(onOriginal ? [] : visible?.map(f => f.line));
+    const hits = new Set(onOriginal ? [] : visible?.filter(matchesSeverity).map(f => f.line));
     const comparisons = new Set(onOriginal ? [] : (report?.boundaries || report?.probes || []).map(note => note.line));
     if (!onOriginal) for (const note of report?.contracts || []) comparisons.add(note.line);
     const gutter = $('numbers');
     gutter.replaceChildren();
     for (let i=1; i<=Math.min(length,1500); i++) {
         const mark = hits.has(i) ? (showingAI ? 'ai-hit' : 'hit') : comparisons.has(i) ? 'compared' : '';
-        gutter.append(el('span', i, mark));
+        const current = !onOriginal && entries[selected]?.line === i;
+        gutter.append(el('span', i, current ? mark+' current' : mark));
     }
     $('lines').textContent = length + (length===1 ? ' line' : ' lines');
     gutter.scrollTop = editor.scrollTop;
     position();
 }
 function showTab(old) {
+    if (onOriginal !== undefined) {
+        positions[onOriginal] = [editor.selectionStart, editor.selectionEnd, editor.scrollTop, editor.scrollLeft];
+    }
     onOriginal = old;
     $('tabs').hidden = !comparing;
     $('before').setAttribute('aria-pressed', String(old));
     $('after').setAttribute('aria-pressed', String(!old));
     $('compare').setAttribute('aria-pressed',String(comparing));
     editor.setAttribute('aria-label', old ? 'Original Python source' : 'Updated Python source');
-    editor.value = old ? original : updated;
-    editor.scrollTop = 0;
+    const value = old ? original : updated;
+    if (editor.value !== value) editor.value = value;
+    const [start, end, top, left] = positions[old] || [0, 0, 0, 0];
+    editor.setSelectionRange(start, end);
+    editor.scrollTop = top;
+    editor.scrollLeft = left;
     numbers();
 }
 function jump(line) {
     if (onOriginal) showTab(false);
     const rows = editor.value.split('\n');
+    if (!Number.isInteger(line) || line < 1 || line > rows.length) return;
     const start = rows.slice(0, line-1).reduce((n,s) => n+s.length+1, 0);
-    editor.focus();
+    editor.focus({preventScroll:true});
     editor.setSelectionRange(start,start+rows[line-1].length);
     editor.scrollTop = Math.max(0,(line-3) * parseFloat(getComputedStyle(editor).lineHeight));
+    editor.scrollLeft = 0;
+    $('numbers').scrollTop = editor.scrollTop;
+    editor.scrollIntoView?.({block:'nearest'});
     position();
+}
+function matchesSeverity(item) {
+    return showingAI || severity==='all' || item.severity===severity;
+}
+function selectFinding(index) {
+    if (!entries.length) return;
+    selected = (index + entries.length) % entries.length;
+    const entry = entries[selected];
+    entries.forEach(({node}, i) => node.setAttribute('aria-current', String(i===selected)));
+    $('place').textContent = (selected+1)+' / '+entries.length;
+    const box = $('results');
+    // Scroll just the results pane before bringing the editor into view on phones.
+    const top = entry.node.offsetTop;
+    const bottom = top + entry.node.offsetHeight;
+    if (top < box.scrollTop || bottom > box.scrollTop + box.clientHeight) {
+        box.scrollTop = Math.max(0, top-10);
+    }
+    jump(entry.line);
+    numbers();
+}
+function step(by) {
+    selectFinding(selected < 0 ? (by > 0 ? 0 : -1) : selected + by);
+}
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+$('severity').onchange = () => {
+    if (!report || showingAI) return;
+    severity = $('severity').value;
+    display(report);
+};
+function resetTools() {
+    copyVersion++;
+    selected = -1;
+    entries = [];
+    $('tools').hidden = true;
+    $('place').textContent = '';
+    $('copy').textContent = 'Copy report';
+    $('copyAI').textContent = 'Copy AI notes';
+}
+function showTools() {
+    const rows = report.findings;
+    const filtered = !showingAI && severity!=='all';
+    $('tools').hidden = !entries.length;
+    $('severity').hidden = showingAI;
+    if (!showingAI) {
+        const options = [];
+        for (const [level, name] of [['all','All findings'], ['error','Errors'], ['warning','Warnings'], ['style','Style']]) {
+            const n = level==='all' ? rows.length : rows.filter(item => item.severity===level).length;
+            const option = el('option', name+' ('+n+')');
+            option.value = level;
+            option.disabled = !n;
+            options.push(option);
+        }
+        $('severity').replaceChildren(...options);
+        $('severity').value = severity;
+    }
+    $('prev').disabled = $('next').disabled = !entries.length;
+    $('place').textContent = entries.length+' shown';
+    $('copy').textContent = filtered ? 'Copy all rules' : 'Copy report';
+    $('announce').textContent = showingAI ? entries.length+' AI suggestions' :
+        entries.length+' of '+rows.length+' rule findings shown';
 }
 function explanationLabel(note) {
     return note.observation_source === 'ai_selected'
@@ -121,23 +211,28 @@ function testLabel(check) {
     return ['conflict','no_difference','local_exception','off_path'].includes(check) ? '' : 'Test idea · ';
 }
 function card(line, severity, code, title, fix, note) {
-    const node = el('button','','card');
-    const tag = el('div','','tag');
+    const node = el('div','','card');
+    const main = el('button','','card-main');
+    node.append(main);
+    const tag = el('span','','tag');
     tag.append(el('span',severity==='ai' ? 'Local AI' : severity[0].toUpperCase()+severity.slice(1),severity),
                el('strong',code), el('em','Line '+line+' ↗'));
-    node.append(tag,el('b',title),el('p',fix));
+    main.append(tag,el('b',title),el('span',fix));
     if (severity==='ai' && note?.suggestion) {
-        node.append(el('p',predictionLabel(note.check),'coverage'));
-        if (note.requirement) node.append(el('p',requirementWarning));
-        const hint = el('p',testLabel(note.check)+note.test);
-        node.append(hint);
+        main.append(el('span',predictionLabel(note.check),'coverage'));
+        if (note.requirement) main.append(el('span',requirementWarning));
+        const hint = el('span',testLabel(note.check)+note.test);
+        main.append(hint);
     } else if (!note && rules[code]) {
-        const section = el('div','','explanation');
+        const section = el('details','','explanation');
+        section.append(el('summary','Explanation and test idea'));
         section.append(el('strong','Rule-based explanation'),el('p',rules[code].reason),
                        el('p','Test idea · '+rules[code].test));
         node.append(section);
     } else if (note) {
-        const section = el('div','','explanation');
+        const section = el('details','','explanation');
+        section.open = true;
+        section.append(el('summary','Explanation and test idea'));
         if (note.status === 'ready') {
             section.append(el('strong',explanationLabel(note)),el('p', note.observation));
         } else if (note.rule_explanation) {
@@ -155,7 +250,13 @@ function card(line, severity, code, title, fix, note) {
         }
         node.append(section);
     }
-    node.onclick = () => jump(line);
+    if (severity==='ai' && !note?.suggestion) {
+        main.onclick = () => jump(line);
+    } else {
+        const index = entries.length;
+        entries.push({node, line});
+        main.onclick = () => selectFinding(index);
+    }
     $('results').append(node);
 }
 function noteFor(data, index) {
@@ -282,13 +383,14 @@ function showView(scan, showAI) {
     $('aiView').setAttribute('aria-pressed', String(showAI));
 }
 function display(data, showAI=false) {
+    resetTools();
     report = data;
     const box = $('results');
     const count = data.findings.length;
     $('count').textContent = count;
-    const stats = comparing
+    const stats = comparing && original.trim()
         ? data.changed.length + (data.changed.length===1 ? ' changed line · ' : ' changed lines · ') + data.filtered + ' hidden'
-        : 'Full file · Name checks '+($('names').checked ? 'on' : 'off');
+        : (comparing ? 'Blank original · Full file' : 'Full file')+' · Name checks '+($('names').checked ? 'on' : 'off');
     box.replaceChildren(el('div',stats+' · '+data.elapsed_ms+' ms','meta'));
     box.scrollTop = 0;
     showView(data.suggestions,showAI);
@@ -299,6 +401,7 @@ function display(data, showAI=false) {
         scanSummary(data.suggestions);
         if (showAI) {
             displaySuggestions(data.suggestions);
+            showTools();
             return;
         }
     }
@@ -316,6 +419,7 @@ function display(data, showAI=false) {
         box.append(el('p','No static rule findings. '+next,'empty good'));
     }
     data.findings.forEach((row, i) => {
+        if (!matchesSeverity(row)) return;
         card(row.line,row.severity,row.code,row.title,row.fix,noteFor(data,i));
     });
     if (!ai.items && ai.status==='ready') {
@@ -325,12 +429,16 @@ function display(data, showAI=false) {
     } else if (!ai.items && ai.status!=='off') {
         box.append(el('p','AI: '+ai.status+'. Rule results are still available. See Rule guide.','empty'));
     }
+    showTools();
     $('copy').disabled = false;
 }
 function invalidate(message='Code changed. Run review to refresh the findings.') {
     version++;
     active?.abort();
     report = null;
+    severity = 'all';
+    resetTools();
+    $('announce').textContent = message;
     showView(null,false);
     $('results').replaceChildren(el('p',message,'empty'));
     $('count').textContent = '–';
@@ -339,6 +447,10 @@ function invalidate(message='Code changed. Run review to refresh the findings.')
     numbers();
 }
 async function run() {
+    if (!updated.trim()) {
+        invalidate('Add Python code to the updated file before reviewing.');
+        return;
+    }
     const mode = $('ai').value;
     invalidate(mode==='scan' ? 'Scanning for additional bugs with local AI…' :
                mode==='explain' ? 'Checking the rules and asking Ollama for explanations…' : 'Checking the updated file…');
@@ -352,8 +464,11 @@ async function run() {
         const data = await res.json();
         await workbench;
         if (request!==version) return;
-        if (!res.ok) $('results').replaceChildren(el('p', data.detail || 'Cannot review this file.', 'empty bad'));
-        else display(data);
+        if (!res.ok) {
+            const message = data.detail || 'Cannot review this file.';
+            $('results').replaceChildren(el('p',message,'empty bad'));
+            $('announce').textContent = message;
+        } else display(data);
     } catch (e) {
         if (request===version) invalidate('Could not reach PatchLens. Restart the local server.');
     } finally {
@@ -361,7 +476,15 @@ async function run() {
     }
 }
 function loadSample() {
-    const sample = samples[$('example').value];
+    if (edited() && !window.confirm('Discard the edits to this example? Both file versions will be reset.')) {
+        $('example').value = sampleId;
+        return;
+    }
+    sampleId = $('example').value;
+    const sample = samples[sampleId];
+    positions = {};
+    onOriginal = undefined;
+    $('edited').hidden = true;
     $('file').textContent = sample[0];
     original = sample[1];
     updated = sample[2];
@@ -372,9 +495,14 @@ function loadSample() {
     if (updated) run();
     else invalidate('Paste code in the editor and run a review.');
 }
+function edited() {
+    const sample = samples[sampleId];
+    return sample && (sample[1] !== original || sample[2] !== updated);
+}
 editor.oninput = () => {
     if (onOriginal) original = editor.value;
     else updated = editor.value;
+    $('edited').hidden = !edited();
     invalidate();
 };
 editor.onscroll = () => { $('numbers').scrollTop = editor.scrollTop; };
@@ -387,19 +515,37 @@ $('names').onchange = () => invalidate('Run review to apply the name check setti
 $('ai').onchange = () => invalidate('Run review to apply the AI setting.');
 $('run').onclick = run;
 document.onkeydown = e => {
-    if ((e.metaKey || e.ctrlKey) && e.key==='Enter' && !$('run').disabled) run();
+    if ($('ruleDialog').open || e.isComposing) return;
+    if ((e.metaKey || e.ctrlKey) && e.key==='Enter') {
+        e.preventDefault();
+        if (!$('run').disabled) run();
+    } else if (e.key==='F8' && entries.length && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        step(e.shiftKey ? -1 : 1);
+    }
 };
-$('rules').onclick = () => document.querySelector('dialog').showModal();
-$('close').onclick = () => document.querySelector('dialog').close();
+$('rules').onclick = () => {
+    $('search').value = '';
+    searchGuide();
+    $('ruleDialog').showModal();
+};
+$('close').onclick = () => $('ruleDialog').close();
 $('ruleView').onclick = () => { if (report?.suggestions) display(report); };
 $('aiView').onclick = () => { if (report?.suggestions) display(report,true); };
 
+let copyVersion = 0;
 async function copyRows(button, rows, label) {
+    const currentReport = report;
+    const token = ++copyVersion;
     try {
         await navigator.clipboard.writeText(rows.join('\n'));
+        if (report !== currentReport || token !== copyVersion) return;
         button.textContent = 'Copied!';
-    } catch { button.textContent = 'Clipboard blocked'; }
-    setTimeout(() => {button.textContent = label;},1800);
+    } catch {
+        if (report !== currentReport || token !== copyVersion) return;
+        button.textContent = 'Clipboard blocked';
+    }
+    setTimeout(() => {if (token === copyVersion) button.textContent = label;},1800);
 }
 function plain(text) {
     return text.replace(/[`@<>\r\n]/g,' ').replace(/ +/g,' ').trim();
@@ -427,7 +573,7 @@ $('copyAI').onclick = async () => {
 $('copy').onclick = async () => {
     if (!report) return;
     const rows = ['## PatchLens · '+$('file').textContent,
-                  report.findings.length+' rule finding(s)'+(comparing?' on changed lines':'')];
+                  report.findings.length+' rule finding(s)'+(comparing && original.trim()?' on changed lines':'')];
     for (const note of report.contracts || []) {
         rows.push('- L'+note.line+' Possible docstring mismatch · '+codeSpan(contractTitle(note))+' '+note.reason);
     }
@@ -466,7 +612,7 @@ $('copy').onclick = async () => {
         } else addNote(note);
     });
     if (!report.findings.length) addNote(report.ai);
-    await copyRows($('copy'),rows,'Copy report');
+    await copyRows($('copy'),rows,severity==='all' ? 'Copy report' : 'Copy all rules');
 };
 const workbench = loadWorkbench();
 loadSample();

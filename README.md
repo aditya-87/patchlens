@@ -197,7 +197,10 @@ The [editor](lens/static/index.html) runs in the browser with [CSS](lens/static/
 - Select a cart, invoice or student report example, or choose **Blank file** to paste your own code.
 - Use **Compare versions** to switch between **Original** and **Updated**. Select a finding to highlight its line in the updated source.
 - Press **Command+Enter** on macOS or **Ctrl+Enter** on Linux to rerun the review. Editing the source clears stale results and cancels an outstanding request.
-- Open **Rule guide** to inspect the checks or **Copy report** to copy Markdown.
+- Choose **Errors**, **Warnings** or **Style** to filter rule cards and editor markers. The total count stays visible. The arrows and **F8** or **Shift+F8** move through the visible findings. A Mac keyboard may also require **Fn**.
+- Expand **Explanation and test idea** for more detail. Open **Rule guide** and search by rule code or keyword. The guide and filters work locally.
+- **Copy report** includes all rule findings in Markdown, even when a filter is active. The button reads **Copy all rules** while filtering. Use **Copy AI notes** separately for unverified suggestions.
+- **Original** and **Updated** remember their cursor positions while you compare them. A blank original triggers a full-file review. Switching examples or resetting asks before discarding edits. Reloading the page clears both versions.
 
 ## Backend
 

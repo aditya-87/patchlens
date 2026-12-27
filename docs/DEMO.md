@@ -84,7 +84,11 @@ Stop the workbench with **Control+C** in Terminal 1.
 
 ## Check the 50-line examples
 
-Select **Student report · 50 lines**. Expect ten findings with **Check names** enabled. Select PL114 on line 40. Correct `socre` to `score` and run again to see nine findings. Select **Corrected report · 50 lines** for zero. Each example starts in **Rules only** mode.
+1. Select **Student report · 50 lines**. Expect ten findings with **Check names** enabled. Each example starts in **Rules only** mode.
+2. Select **Errors (3)**. Press the down arrow three times. The editor highlights lines 28, 39 and 48. Pressing it again returns to line 28. **Copy all rules** still includes the full set of ten findings.
+3. Select **Warnings (6)**, then open **Explanation and test idea** for PL114. Select the title to jump to line 40. You can also search for `PL114` inside **Rule guide**.
+4. Correct `socre` to `score` and run again to see nine findings. Try **Reset example** and cancel. Your correction should remain.
+5. Select **Corrected report · 50 lines** and confirm that the demo edit can be discarded. Expect zero findings.
 
 In the original student report, inspect PL105 on line 6. An empty list makes the divisor zero. Two zero marks give a valid average of `0.0`. The corrected example chooses to raise `ValueError` for empty input. Returning zero would be a separate design choice.
 
