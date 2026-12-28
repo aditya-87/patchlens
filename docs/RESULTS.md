@@ -23,7 +23,7 @@ The [snippet evaluator](../lens/evaluate.py) counts occurrences of each rule cod
 
 ### Reproduce the current counts
 
-Run these commands from the repository root after [setup](../README.md#getting-started). They use the rules alone. Compare the counts above independently of the timing output.
+Run these commands from the repository root after [setup](../README.md#quick-start). They use the rules alone. Compare the counts above independently of the timing output.
 
 ```sh
 .venv/bin/python -m lens.evaluate

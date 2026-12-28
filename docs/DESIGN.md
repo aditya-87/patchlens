@@ -2,7 +2,7 @@
 
 PatchLens parses a complete Python file, then uses the diff to decide which findings belong in a review. A developer can see a new division by zero without having to sort through warnings about code that was already there.
 
-[Review paths](#review-paths) · [Change filtering](#change-filtering) · [Background jobs](#background-jobs) · [GitHub comments](#github-comments) · [Local AI](#local-ai) · [Limits](#limits) · [Verification](#verification)
+[README](../README.md) · [Rules](RULES.md) · [Review paths](#review-paths) · [Backend](#backend) · [API](#api-reference) · [Webhooks](#webhooks) · [Change filtering](#change-filtering) · [Background jobs](#background-jobs) · [GitHub comments](#github-comments) · [Local AI](#local-ai) · [Limits](#limits) · [Verification](#verification)
 
 ## Review paths
 
@@ -33,6 +33,54 @@ flowchart TD
 | [Webhook receiver](../lens/hooks.py) and [worker](../lens/bot.py) | A signed PR event identifies the repository, PR number and commit. | The receiver records eligible work in SQLite. A separately started worker with publishing enabled processes it. |
 
 The [Docker image](../Dockerfile) starts the browser workbench. The [container check](../.github/workflows/container.yml) builds and runs the image, checks `GET /health` and runs the workbench HTTP tests against the container from the host. The receiver, worker and Ollama have separate lifecycles.
+
+## Backend
+
+The [workbench API](../lens/web.py) validates the request and passes the source to [the change filter](../lens/changes.py). The filter calls the same rules as the file command. The API adds optional notes and reports elapsed time for the review handler, including any requested inference.
+
+The [GitHub client](../lens/github.py) exchanges an app-signed JWT for an installation token scoped to the configured repository. The [bot](../lens/bot.py) assembles a summary with commit, coverage, skipped files and findings. It checks both the bot identity and the `<!-- patchlens:summary:v1 -->` marker to find a previous comment.
+
+## API reference
+
+| Service | Method | Route | Result |
+| --- | --- | --- | --- |
+| Workbench · 8000 | GET | `/` | HTML editor |
+| Workbench · 8000 | GET | `/health` | `{"status":"ok"}` |
+| Workbench · 8000 | GET | `/api/workbench` | Rule guide, built-in explanations and two 50-line examples |
+| Workbench · 8000 | POST | `/api/review` | Changed lines, findings, hidden count, AI status and elapsed time |
+| Receiver · 8010 | POST | `/webhooks/github` | HTTP 202 with `queued`, `duplicate`, `ignored` or `pong` for a valid delivery |
+
+### Compare two versions
+
+With the workbench running, use a second terminal. The JSON field `source` holds the updated file. Omit `before` to check every line. Set `check_names` to `true` for a complete file. Use `ai` for explanations or `scan` for additional preview suggestions. These three API fields default to `false` to preserve snippet behavior. Setting both AI options returns HTTP 422.
+
+```sh
+curl -sS http://127.0.0.1:8000/api/review \
+  -H 'Content-Type: application/json' \
+  -d '{"before":"x = a == None","source":"x = a == None\n\ny = 1 / 0","ai":false}'
+```
+
+The inserted blank line counts as line 2. The response below omits the variable `elapsed_ms` field.
+
+```json
+{
+  "changed": [2, 3],
+  "findings": [
+    {
+      "line": 3,
+      "code": "PL103",
+      "severity": "error",
+      "title": "Zero divisor",
+      "fix": "Check the denominator and define what should happen when it is zero.",
+      "end": 3
+    }
+  ],
+  "filtered": 1,
+  "ai": {"status": "off"}
+}
+```
+
+The workbench rejects cross-site POST requests (403), missing or invalid lengths and bodies over 600,000 bytes (413), non-JSON submissions (415) and invalid inputs or Python syntax (422). The receiver rejects malformed events (400), invalid signatures (401) and payloads over 1,000,000 bytes (413).
 
 ## Change filtering
 
@@ -74,9 +122,13 @@ PL120 checks saved or returned results of in-place methods. For `reverse`, `appe
 
 The 21 rules share a [message catalog](../lens/catalog.py) across the CLI, browser, GitHub and AI explanations. A rule has a code, severity, reason choices, fix and test idea. To add one, implement the check, register those fields and add both a triggering and a clean example.
 
-## Background jobs
+## Webhooks
 
-The separate `POST /webhooks/github` receiver verifies the signature against the raw request body and checks the event, repository and PR state. It accepts `opened`, `reopened`, `synchronize` and `ready_for_review` events for open, non-draft PRs from the configured repository.
+The [receiver](../lens/hooks.py) checks `X-Hub-Signature-256` against the HMAC-SHA256 signature of the raw body. It reads `X-GitHub-Event` and uses `X-GitHub-Delivery` to identify replays. It accepts `opened`, `reopened`, `synchronize` and `ready_for_review` events for open, non-draft pull requests originating in the configured repository.
+
+The receiver and worker share the database at `local/jobs.sqlite3`. Run `.venv/bin/python -m lens.bot status` to see job counts. The [event setup guide](GITHUB.md#optional-event-processing) covers both processes.
+
+## Background jobs
 
 A single worker and a [SQLite queue](../lens/store.py) let a review survive a restart without requiring a separate message broker. The queue uses two unique keys. A delivery ID catches an exact replay. The combination of repository, PR number and head SHA catches separate deliveries for the same revision. A new commit gets a new job. A fresh delivery for a stale or failed revision resets its attempts. A replay, a running job or a completed revision stays unchanged.
 
@@ -149,30 +201,6 @@ The response schema lists each block's eligible line numbers. PatchLens checks t
 
 The scan limits each file to 12 blocks and each numbered block to 16,000 UTF-8 bytes. The default is an 8,192-token context and 800 predicted tokens. A 120-second budget governs starting requests and setting HTTP timeouts. The workbench reports incomplete or unavailable scans separately. A PR preview shares the time budget across files. No model output is executed.
 
-## Limits
-
-| Boundary | Behaviour |
-| --- | --- |
-| Source file | Up to 48,000 UTF-8 bytes and 1,500 lines. The static rules cannot establish runtime correctness. |
-| Pull request | One configured repository, no forks, at most 100 changed files. The first 10 eligible Python files consume the review budget, including skipped candidates. |
-| Summary | Show up to 12 findings and retain the total. Missing patches, invalid source or inconsistent addition counts lead to a partial review. |
-| Data | The queue stores delivery IDs, job identifiers, status and retry metadata. The reviewer handles source in memory. Keep the app key outside the repository. |
-| Operations | The receiver and worker need access to the same writable SQLite database. Before adding workers, measure queue age, retry rates and rate-limit errors. Multiple publishers would need coordination per PR. |
-
-## Verification
-
-Run these checks from the repository root with the project environment installed.
-
-```sh
-.venv/bin/python -m unittest tests.test_regression -v
-.venv/bin/python -m tests.test_pipeline
-.venv/bin/python -m unittest discover -v
-```
-
-With Node.js 24 or 26, run `node --test tests/workbench_state.cjs` for simulated responses and `.venv/bin/python -m tests.workbench_http` for a temporary local API server. Both tests use a simulated DOM. Use the [browser demo](DEMO.md) to check rendering.
-
-The pipeline simulation uses a fake GitHub client and a temporary database. [Recorded results](RESULTS.md) cover the separate live PR exercise and local benchmark. The [container guide](CONTAINER.md) explains how to check startup independently.
-
 ### Checking claims against simple functions
 
 After validating the line and quote, the scanner can filter three narrow kinds of model claims. It recognizes a direct integer or float conversion with an explicit ValueError handler returning a constant, a first numeric branch claimed to be blocked by a later or nonexistent earlier check, and an integer assignment described as an increment on an ordinary dictionary. The workbench lists these rejection reasons separately.
@@ -198,3 +226,27 @@ def double(amount):
 The checker considers only direct, undecorated top-level functions with simple signatures, a short docstring and one return. It supports up to six literal arguments. Unsupported or ambiguous expressions may be skipped. It also recognizes a small set of complete English statements about two-number averages, inclusive pass thresholds and free shipping. These templates use ordinary numeric semantics. Arbitrary prose, rounding policies and inferred business rules are outside scope. The checks stop at the first mismatch in each function. Passing an example cannot establish general correctness.
 
 A separate scanner filter discards bare integer or floor division labels on simple true-division expressions under ordinary numeric semantics. It leaves mixed expressions with // and specific explanations for inspection. All AI suggestions remain unverified.
+
+## Limits
+
+| Boundary | Behaviour |
+| --- | --- |
+| Source file | Up to 48,000 UTF-8 bytes and 1,500 lines. The static rules cannot establish runtime correctness. |
+| Pull request | One configured repository, no forks, at most 100 changed files. The first 10 eligible Python files consume the review budget, including skipped candidates. |
+| Summary | Show up to 12 findings and retain the total. Missing patches, invalid source or inconsistent addition counts lead to a partial review. |
+| Data | The queue stores delivery IDs, job identifiers, status and retry metadata. The reviewer handles source in memory. Keep the app key outside the repository. |
+| Operations | The receiver and worker need access to the same writable SQLite database. Before adding workers, measure queue age, retry rates and rate-limit errors. Multiple publishers would need coordination per PR. |
+
+## Verification
+
+Run these checks from the repository root with the project environment installed.
+
+```sh
+.venv/bin/python -m unittest tests.test_regression -v
+.venv/bin/python -m tests.test_pipeline
+.venv/bin/python -m unittest discover -v
+```
+
+With Node.js 24 or 26, run `node --test tests/workbench_state.cjs` for simulated responses and `.venv/bin/python -m tests.workbench_http` for a temporary local API server. Both tests use a simulated DOM. Use the [browser demo](DEMO.md) to check rendering.
+
+The pipeline simulation uses a fake GitHub client and a temporary database. [Recorded results](RESULTS.md) cover the separate live PR exercise and local benchmark. The [container guide](CONTAINER.md) explains how to check startup independently.

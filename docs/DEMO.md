@@ -2,11 +2,11 @@
 
 Show how PatchLens separates a new bug from an older warning, then explain why a retried review can leave one comment on a pull request.
 
-[Setup](../README.md#getting-started) · [Design](DESIGN.md) · [Recorded results](RESULTS.md) · [GitHub setup](GITHUB.md)
+[Setup](../README.md#quick-start) · [Design](DESIGN.md) · [Recorded results](RESULTS.md) · [GitHub setup](GITHUB.md)
 
 ## Before the demo
 
-Use the [Python setup](../README.md#getting-started) and open two terminals at the repository root. The walkthrough uses sample code and an offline GitHub simulation. It can run without credentials, a public endpoint or a model.
+Use the [Python setup](../README.md#quick-start) and open two terminals at the repository root. The walkthrough uses sample code and an offline GitHub simulation. It can run without credentials, a public endpoint or a model.
 
 **Terminal 1** starts the workbench. Leave this process running.
 
@@ -84,6 +84,8 @@ Keep Terminal 1 running for the optional examples below. When finished, stop the
 
 ## Check the 50-line examples
 
+![The student report defines score on line 37 and uses socre on line 40. The workbench shows the PL114 warning and a test idea.](workbench.png)
+
 1. Select **Student report · 50 lines**. Expect ten findings with **Check names** enabled. Each example starts in **Rules only** mode.
 2. Select **Errors (3)**. Click the **↓** button labelled **Next finding** three times. The editor highlights lines 28, 39 and 48. Clicking it again returns to line 28. **Copy all rules** still includes the full set of ten findings.
 3. Select **Warnings (6)**, then open **Explanation and test idea** for PL114. Select the title to jump to line 40. You can also search for `PL114` inside **Rule guide**.
@@ -153,9 +155,3 @@ This short example uses different line numbers from the original [discount file]
 - [ ] Show the manual GitHub result and the offline retry result separately. Leave live webhook delivery marked unverified unless tested independently.
 - [ ] Review the tracked files, commit history and any screenshots for private keys, environment values, personal details and private source.
 - [ ] Confirm that all linked guides and diagrams render on the repository page before tagging a release.
-
-For an optional workbench screenshot on macOS, use **Shift+Command+4** to capture only the sample editor and finding card. Save it as `docs/workbench.png`. After adding the image, the following Markdown can go under **Overview** in the root README.
-
-```markdown
-![PatchLens highlights a zero divisor on line 8 and hides one existing warning](docs/workbench.png)
-```
